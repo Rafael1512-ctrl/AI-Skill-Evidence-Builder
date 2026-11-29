@@ -11,6 +11,7 @@ import {
 
 import {
   createJob,
+  createScreeningBatch,
   exportScreeningReport,
   getJob,
   getPreferences,
@@ -66,6 +67,12 @@ screeningRouter.get(
   requireAuth(),
   validate({ params: screeningJobIdParamSchema }),
   getJob,
+);
+screeningRouter.post(
+  '/jobs/:jobId/batches',
+  requireAuth(),
+  validate({ params: screeningJobIdParamSchema }),
+  createScreeningBatch,
 );
 screeningRouter.patch(
   '/jobs/:jobId',

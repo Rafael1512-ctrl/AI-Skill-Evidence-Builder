@@ -224,15 +224,16 @@ test suite where marked.
   per-PDF ceilings, compression-ratio zip-bomb guard, encrypted archives, OS metadata
   entries) using `yauzl`, which was installed but unused. Archive-level violations abort the
   request; single-file failures stay recoverable. `HRD_SCREEN_PER_CV x accepted` is reserved
-  through the pricing service _before_ the batch is written and linked to the job
-  (`reservationId` + `creditsReserved`), released again if persistence fails, and left
-  `ACTIVE` for Phases 12-13 to settle per candidate. The job moves to `QUEUED` and the batch
-  is one transaction (candidates + counters + `CANDIDATE_QUEUED`/`STATE_CHANGED` events).
-  A second batch on the same job is a `409`, so a job owns exactly one reservation.
-  `GET /jobs/:jobId/candidates` lists the batch (metadata only - never `cv_text`), both
-  owner-scoped. No schema change was needed. Covered by `tests/zip.test.ts` (10, executed),
+  through the pricing service when the recruiter
+  starts the active batch and settled per candidate by Phases 12-13. Each screening session
+  now has sequential `ScreeningBatch` rows; new sessions start at batch 1, and
+  `POST /api/screening/jobs/:jobId/batches` opens the next batch only after the active batch
+  reaches a terminal state. Upload, progress, candidate and result reads are scoped to that
+  active batch. The additive migration backfills all existing sessions and candidates into
+  batch 1. The HRD screening page exposes **Tambah Batch Baru**. Covered by
+  `tests/zip.test.ts` (10, executed),
   the batch-upload block in `tests/screening-contracts.test.ts` (18 total, executed) and
-  `tests/screening-batch.test.ts` (14, written but not executed here - it binds sockets).
+  `tests/screening-batch.test.ts` (21, executed - it binds sockets).
 
 - **Phase 12 (Queue) — COMPLETE (plumbing; the work unit itself is Phase 13)**: the queue
   boundary lives in `queues/` behind one `ScreeningQueue` interface with two drivers -
@@ -997,14 +998,9 @@ Phase 11 additions (executed where the sandbox allowed it; see the note below):
   or `textHash`, an unknown rejection code and negative counters are rejected, an unknown candidate
   state is rejected, and `candidateNameFromFileName` derives a neutral label from the file name
   only (`Kandidat` when there is nothing to derive).
-- `apps/api/tests/screening-batch.test.ts` (14, **written but not executed here**) — 401 anonymous,
-  404 for another user's job, 400 with no files, the happy path (2 CVs stored `QUEUED`, text +
-  hash + page count, job counters, `CANDIDATE_QUEUED`/`STATE_CHANGED` events, `ACTIVE` reservation
-  linked to the job), per-file partial success without charging the rejected file, a ZIP batch with
-  a non-PDF entry, a scanned PDF (400 when nothing survives), mixed ZIP + PDF rejection, a zip bomb
-  through the API (415, nothing written), 402 for an unaffordable batch with the job left `CREATED`,
-  409 on a second batch, deterministic pagination of the candidate list, a cross-user 404, and the
-  50-file ceiling.
+- `apps/api/tests/screening-batch.test.ts` (21, **executed**) — upload and credit behavior,
+  active-batch pagination, owner checks, rejection paths, and sequential batch creation with
+  terminal-state validation, duplicate prevention, and batch numbers 1-3.
 
 Phase 10 additions (executed where the sandbox allowed it; see the note below):
 
@@ -1235,10 +1231,10 @@ Puppeteer path is unverified.
     now defines `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_API_BASE_URL` as empty
     strings and tests opt into Supabase explicitly via `configureSupabaseEnv()`. All 13 web suites
     (67 tests) pass.
-16. **A screening job holds exactly one batch.** `POST /screening/jobs/:jobId/candidates` returns
-    `409` once the job has candidates, so `reservation_id` and `credits_reserved` always describe one
-    batch. Adding candidates later needs a second reservation and a settlement rule, so it stays a
-    deliberate product decision rather than an accident.
+16. **A screening session has sequential batches.** Every session starts with batch 1; after the
+    active batch is terminal, `POST /screening/jobs/:jobId/batches` creates the next number. Upload,
+    progress and result operations target the active batch, and the additive migration maps all
+    existing sessions and candidates to batch 1.
 17. **`screening_candidates` has no `sort_order` column.** Every candidate of a batch shares one
     `created_at` (PostgreSQL `now()` is transaction-stable), so `GET .../candidates` pages by
     `(file_name, id)`; the upload response preserves upload order. Add a `sort_order` column only if

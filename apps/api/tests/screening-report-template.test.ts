@@ -87,6 +87,8 @@ function reportInput(candidates: readonly CandidateResult[] = [candidate()]) {
     job: {
       id: 'job-1',
       title: 'Backend Engineer',
+      currentBatchId: 'batch-1',
+      currentBatchNumber: 1,
       state: 'COMPLETED' as const,
       totalCandidates: candidates.length,
       queuedCandidates: 0,

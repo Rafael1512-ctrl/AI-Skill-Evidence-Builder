@@ -102,6 +102,11 @@ export class ScreeningBatchService {
     private readonly jobs: ScreeningService = screeningService,
   ) {}
 
+  async createNextBatch(userId: string, jobId: string): Promise<ScreeningJobDetail> {
+    await this.repository.createNextBatch({ jobId, userId });
+    return this.jobs.getJob(userId, jobId);
+  }
+
   private get zipLimits(): ZipLimits {
     return {
       maxEntries: env.MAX_ZIP_ENTRIES,
@@ -220,6 +225,10 @@ export class ScreeningBatchService {
     if (job.state !== 'CREATED') {
       throw AppError.conflict('Sesi screening ini tidak lagi menerima kandidat baru.');
     }
+    const currentBatch = job.batches[0];
+    if (!currentBatch) {
+      throw AppError.conflict('Batch screening aktif tidak ditemukan.');
+    }
 
     const expanded = await this.expandUploads(uploads);
     const rejected: ScreeningBatchRejection[] = [...expanded.rejected];
@@ -253,6 +262,7 @@ export class ScreeningBatchService {
 
     const created = await this.repository.createCandidatesForJob({
       jobId,
+      batchId: currentBatch.id,
       candidates: accepted,
     });
 
@@ -287,6 +297,10 @@ export class ScreeningBatchService {
     if (job.state !== 'CREATED') {
       throw AppError.conflict('Sesi screening ini sudah dimulai.');
     }
+    const currentBatch = job.batches[0];
+    if (!currentBatch) {
+      throw AppError.conflict('Batch screening aktif tidak ditemukan.');
+    }
 
     const reservation = await this.credits.reserve({
       userId,
@@ -311,7 +325,7 @@ export class ScreeningBatchService {
     try {
       await getScreeningQueue().enqueueCandidates({
         jobId,
-        candidateIds: await this.repository.listQueuedCandidateIds(jobId),
+        candidateIds: await this.repository.listQueuedCandidateIds(jobId, currentBatch.id),
       });
     } catch (error) {
       // Nothing ran, so the hold goes back and the job can be started again.
@@ -341,9 +355,14 @@ export class ScreeningBatchService {
     if (!job || job.userId !== input.userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');
     }
+    const currentBatch = job.batches[0];
+    if (!currentBatch) {
+      throw AppError.conflict('Batch screening aktif tidak ditemukan.');
+    }
 
     const { items, total } = await this.repository.listCandidates({
       jobId: input.jobId,
+      batchId: currentBatch.id,
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
     });

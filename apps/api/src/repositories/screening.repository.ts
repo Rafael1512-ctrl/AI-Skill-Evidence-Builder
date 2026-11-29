@@ -20,6 +20,7 @@ import type {
   ScreeningJob,
   ScreeningJobEventType,
   ScreeningRequirement,
+  ScreeningBatch,
 } from '../generated/prisma/client.js';
 import { Prisma as PrismaNamespace } from '../generated/prisma/client.js';
 import { getPrisma } from '../db/prisma.js';
@@ -27,6 +28,7 @@ import { AppError } from '../utils/errors.js';
 
 export type ScreeningJobWithRequirements = ScreeningJob & {
   requirements: ScreeningRequirement[];
+  batches: ScreeningBatch[];
 };
 
 export interface CreateJobInput {
@@ -59,6 +61,7 @@ export interface CreateCandidateInput {
 
 export interface CreateCandidatesInput {
   jobId: string;
+  batchId: string;
   candidates: readonly CreateCandidateInput[];
 }
 
@@ -229,6 +232,10 @@ export class ScreeningRepository {
         })),
       });
 
+      await tx.screeningBatch.create({
+        data: { jobId: job.id, batchNumber: 1 },
+      });
+
       await tx.screeningJobEvent.create({
         data: {
           jobId: job.id,
@@ -251,21 +258,98 @@ export class ScreeningRepository {
   async findJobById(jobId: string): Promise<ScreeningJobWithRequirements | null> {
     return getPrisma().screeningJob.findUnique({
       where: { id: jobId },
-      include: { requirements: { orderBy: { sortOrder: 'asc' } } },
+      include: {
+        requirements: { orderBy: { sortOrder: 'asc' } },
+        batches: { orderBy: { batchNumber: 'desc' } },
+      },
     });
+  }
+
+  async createNextBatch(input: {
+    jobId: string;
+    userId: string;
+  }): Promise<ScreeningJobWithRequirements> {
+    await getPrisma().$transaction(async (tx) => {
+      const job = await tx.screeningJob.findFirst({
+        where: { id: input.jobId, userId: input.userId },
+        include: { batches: { orderBy: { batchNumber: 'desc' }, take: 1 } },
+      });
+      if (!job) throw AppError.notFound('Sesi screening tidak ditemukan.');
+      if (
+        !['COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED', 'CANCELLED'].includes(job.state) ||
+        job.totalCandidates === 0
+      ) {
+        throw AppError.conflict('Batch aktif harus selesai sebelum batch baru ditambahkan.');
+      }
+
+      const currentBatch = job.batches[0];
+      if (!currentBatch) {
+        throw AppError.conflict('Batch screening sebelumnya tidak ditemukan.');
+      }
+
+      const updated = await tx.screeningJob.updateMany({
+        where: {
+          id: job.id,
+          userId: input.userId,
+          state: job.state,
+          totalCandidates: job.totalCandidates,
+        },
+        data: {
+          state: 'CREATED',
+          totalCandidates: 0,
+          completedCandidates: 0,
+          failedCandidates: 0,
+          creditsReserved: 0,
+          creditsCharged: 0,
+          reservationId: null,
+          failureReason: null,
+          startedAt: null,
+          completedAt: null,
+          cancelledAt: null,
+        },
+      });
+      if (updated.count !== 1) {
+        throw AppError.conflict('Batch aktif berubah. Muat ulang sesi screening dan coba lagi.');
+      }
+
+      const batch = await tx.screeningBatch.create({
+        data: {
+          jobId: job.id,
+          batchNumber: currentBatch.batchNumber + 1,
+        },
+      });
+      await tx.screeningJobEvent.create({
+        data: {
+          jobId: job.id,
+          type: 'STATE_CHANGED',
+          message: `Batch ${batch.batchNumber} ditambahkan.`,
+          payload: toJson({ state: 'CREATED', batchId: batch.id, batchNumber: batch.batchNumber }),
+        },
+      });
+    });
+
+    const job = await this.findJobById(input.jobId);
+    if (!job || job.userId !== input.userId) {
+      throw AppError.internal(new Error(`Screening job ${input.jobId} missing after batch creation`));
+    }
+    return job;
   }
 
   async listJobs(input: {
     userId: string;
     skip: number;
     take: number;
-  }): Promise<{ items: ScreeningJob[]; total: number }> {
+  }): Promise<{ items: ScreeningJobWithRequirements[]; total: number }> {
     const [items, total] = await Promise.all([
       getPrisma().screeningJob.findMany({
         where: { userId: input.userId },
         orderBy: { createdAt: 'desc' },
         skip: input.skip,
         take: input.take,
+        include: {
+          requirements: { orderBy: { sortOrder: 'asc' } },
+          batches: { orderBy: { batchNumber: 'desc' } },
+        },
       }),
       getPrisma().screeningJob.count({ where: { userId: input.userId } }),
     ]);
@@ -284,11 +368,28 @@ export class ScreeningRepository {
   ): Promise<ScreeningCandidateSummarySource[]> {
     return getPrisma().$transaction(
       async (tx) => {
+        const batch = await tx.screeningBatch.findFirst({
+          where: { id: input.batchId, jobId: input.jobId },
+          select: { id: true },
+        });
+        if (!batch) {
+          throw AppError.conflict('Batch tidak terdaftar pada sesi screening ini.');
+        }
+
         // Generate ids before the bulk write so the response keeps upload order without
         // adding a sortable column to the schema.
+        const jobUpdated = await tx.screeningJob.updateMany({
+          where: { id: input.jobId, state: 'CREATED', totalCandidates: 0 },
+          data: { totalCandidates: { increment: input.candidates.length } },
+        });
+        if (jobUpdated.count !== 1) {
+          throw AppError.conflict('Batch aktif sudah menerima kandidat atau tidak lagi tersedia.');
+        }
+
         const candidates = input.candidates.map((candidate) => ({
           id: randomUUID(),
           jobId: input.jobId,
+          batchId: input.batchId,
           candidateName: candidate.candidateName,
           fileName: candidate.fileName,
           fileSizeBytes: candidate.fileSizeBytes,
@@ -307,11 +408,6 @@ export class ScreeningRepository {
             message: `Kandidat "${candidate.candidateName}" diunggah.`,
             payload: toJson({ candidateId: candidate.id, fileName: candidate.fileName }),
           })),
-        });
-
-        await tx.screeningJob.update({
-          where: { id: input.jobId },
-          data: { totalCandidates: { increment: candidates.length } },
         });
 
         await tx.screeningJobEvent.create({
@@ -357,12 +453,13 @@ export class ScreeningRepository {
 
   async listCandidates(input: {
     jobId: string;
+    batchId: string;
     skip: number;
     take: number;
   }): Promise<{ items: ScreeningCandidate[]; total: number }> {
     const [items, total] = await Promise.all([
       getPrisma().screeningCandidate.findMany({
-        where: { jobId: input.jobId },
+        where: { jobId: input.jobId, batchId: input.batchId },
         // Every candidate of a batch is written in one transaction, so PostgreSQL's
         // `now()` gives them an identical `createdAt`: ordering by it would be arbitrary.
         // File name (plus `id` as a tie-breaker) keeps paging stable; the upload response
@@ -371,7 +468,9 @@ export class ScreeningRepository {
         skip: input.skip,
         take: input.take,
       }),
-      getPrisma().screeningCandidate.count({ where: { jobId: input.jobId } }),
+      getPrisma().screeningCandidate.count({
+        where: { jobId: input.jobId, batchId: input.batchId },
+      }),
     ]);
     return { items, total };
   }
@@ -382,13 +481,24 @@ export class ScreeningRepository {
 
   async findCandidateWithJob(candidateId: string): Promise<
     | (ScreeningCandidate & {
-        job: ScreeningJob & { requirements: ScreeningRequirement[] };
+        job: ScreeningJob & {
+          requirements: ScreeningRequirement[];
+          batches: ScreeningBatch[];
+        };
       })
     | null
   > {
     return getPrisma().screeningCandidate.findUnique({
       where: { id: candidateId },
-      include: { job: { include: { requirements: { orderBy: { sortOrder: 'asc' } } } } },
+      include: {
+        batch: true,
+        job: {
+          include: {
+            requirements: { orderBy: { sortOrder: 'asc' } },
+            batches: { orderBy: { batchNumber: 'desc' } },
+          },
+        },
+      },
     });
   }
 
@@ -492,9 +602,9 @@ export class ScreeningRepository {
     });
   }
 
-  async listQueuedCandidateIds(jobId: string): Promise<string[]> {
+  async listQueuedCandidateIds(jobId: string, batchId: string): Promise<string[]> {
     const candidates = await getPrisma().screeningCandidate.findMany({
-      where: { jobId, state: 'QUEUED' },
+      where: { jobId, batchId, state: 'QUEUED' },
       orderBy: { createdAt: 'asc' },
       select: { id: true },
     });
@@ -578,11 +688,16 @@ export class ScreeningRepository {
   /** Fails every candidate that has not reached a terminal state (job cancellation). */
   async failOpenCandidates(input: {
     jobId: string;
+    batchId: string;
     reason: string;
     completedAt: Date;
   }): Promise<number> {
     const updated = await getPrisma().screeningCandidate.updateMany({
-      where: { jobId: input.jobId, state: { in: ['QUEUED', 'PROCESSING'] } },
+      where: {
+        jobId: input.jobId,
+        batchId: input.batchId,
+        state: { in: ['QUEUED', 'PROCESSING'] },
+      },
       data: { state: 'FAILED', failureReason: input.reason, completedAt: input.completedAt },
     });
     return updated.count;
@@ -662,19 +777,19 @@ export class ScreeningRepository {
   /* ------------------------------------------------------------------ */
 
   /**
-   * Every candidate of a job with its scored criteria and their evidence.
+   * Every candidate in the active batch with its scored criteria and evidence.
    *
    * One query per level (candidates, criteria, evidence) instead of a nested include:
    * a 50-CV batch with 40 criteria each is 2 000 rows, and the join is cheaper to reason
    * about when the assembly happens in the service.
    */
-  async findResultsForJob(jobId: string): Promise<{
+  async findResultsForJob(jobId: string, batchId: string): Promise<{
     candidates: ScreeningCandidate[];
     criteria: Array<ScreeningCriterionResult & { requirement: ScreeningRequirement }>;
     evidence: EvidenceItem[];
   }> {
     const candidates = await getPrisma().screeningCandidate.findMany({
-      where: { jobId },
+      where: { jobId, batchId },
       orderBy: [{ score: 'desc' }, { candidateName: 'asc' }, { id: 'asc' }],
     });
 
@@ -699,16 +814,19 @@ export class ScreeningRepository {
   }
 
   /**
-   * Candidates of a job for the bulk-verification preflight, in the same order the results
+   * Active-batch candidates for the bulk-verification preflight, in the same order the results
    * screen shows them (`score` desc, then name, then id).
    *
    * The full row is returned because eligibility needs `cv_text` (to find fetchable links)
    * and `state` (a CV that is still queued/processing is never verified yet). The caller is
    * the server; nothing here reaches the browser.
    */
-  async listCandidatesForVerification(jobId: string): Promise<ScreeningCandidate[]> {
+  async listCandidatesForVerification(
+    jobId: string,
+    batchId: string,
+  ): Promise<ScreeningCandidate[]> {
     return getPrisma().screeningCandidate.findMany({
-      where: { jobId },
+      where: { jobId, batchId },
       orderBy: [{ score: 'desc' }, { candidateName: 'asc' }, { id: 'asc' }],
     });
   }
@@ -876,6 +994,26 @@ export class ScreeningRepository {
       const counts = result.get(row.jobId) ?? {};
       counts[row.state] = row._count._all;
       result.set(row.jobId, counts);
+    }
+    return result;
+  }
+
+  async countCandidatesByBatchState(
+    batchIds: readonly string[],
+  ): Promise<Map<string, Record<string, number>>> {
+    const result = new Map<string, Record<string, number>>();
+    if (batchIds.length === 0) return result;
+
+    const grouped = await getPrisma().screeningCandidate.groupBy({
+      by: ['batchId', 'state'],
+      where: { batchId: { in: [...batchIds] } },
+      _count: { _all: true },
+    });
+
+    for (const row of grouped) {
+      const counts = result.get(row.batchId) ?? {};
+      counts[row.state] = row._count._all;
+      result.set(row.batchId, counts);
     }
     return result;
   }

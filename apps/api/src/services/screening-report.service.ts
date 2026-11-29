@@ -21,7 +21,10 @@ import type {
   ScreeningRequirement,
 } from '../generated/prisma/client.js';
 import { getPdfRenderer } from '../providers/pdf/index.js';
-import { ScreeningRepository } from '../repositories/screening.repository.js';
+import {
+  ScreeningRepository,
+  type ScreeningJobWithRequirements,
+} from '../repositories/screening.repository.js';
 import {
   renderScreeningReportHtml,
   screeningReportCsvRows,
@@ -147,7 +150,14 @@ export class ScreeningReportService {
 
   private async buildResults(userId: string, jobId: string): Promise<ScreeningResultPayload> {
     const job = await this.requireJob(jobId, userId);
-    const { candidates, criteria, evidence } = await this.repository.findResultsForJob(jobId);
+    const currentBatch = job.batches[0];
+    if (!currentBatch) {
+      throw AppError.internal(new Error(`Screening job ${jobId} has no current batch`));
+    }
+    const { candidates, criteria, evidence } = await this.repository.findResultsForJob(
+      jobId,
+      currentBatch.id,
+    );
 
     const criteriaByCandidate = new Map<string, CriterionRow[]>();
     for (const row of criteria) {
@@ -297,7 +307,7 @@ export class ScreeningReportService {
   private async requireJob(
     jobId: string,
     userId: string,
-  ): Promise<ScreeningJob & { requirements: ScreeningRequirement[] }> {
+  ): Promise<ScreeningJobWithRequirements> {
     const job = await this.repository.findJobById(jobId);
     if (!job || job.userId !== userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');

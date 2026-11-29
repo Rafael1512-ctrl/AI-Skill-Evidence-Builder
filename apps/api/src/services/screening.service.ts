@@ -8,7 +8,10 @@ import {
 } from '@aseb/shared';
 import { z } from 'zod';
 
-import type { ScreeningJob, ScreeningRequirement } from '../generated/prisma/client.js';
+import type {
+  ScreeningJob,
+  ScreeningRequirement,
+} from '../generated/prisma/client.js';
 import { HRD_SCREENING_PROMPT_VERSION } from '../prompts/hrd/screeningPrompt.js';
 import {
   ScreeningRepository,
@@ -55,15 +58,25 @@ export class ScreeningService {
     private readonly runner: ScreeningRunnerService = screeningRunnerService,
   ) {}
 
-  private toSummary(job: ScreeningJob, counts: Record<string, number> = {}): ScreeningJobSummary {
+  private toSummary(
+    job: ScreeningJobWithRequirements,
+    counts: Record<string, number> = {},
+  ): ScreeningJobSummary {
+    const currentBatch = job.batches[0];
+    if (!currentBatch) {
+      throw AppError.internal(new Error(`Screening job ${job.id} has no batch`));
+    }
+
     return {
       id: job.id,
       title: job.title,
+      currentBatchId: currentBatch.id,
+      currentBatchNumber: currentBatch.batchNumber,
       state: job.state,
       totalCandidates: job.totalCandidates,
       queuedCandidates: counts.QUEUED ?? 0,
       processingCandidates: counts.PROCESSING ?? 0,
-      // Counted from the candidates, so a running batch and an older one are both accurate.
+      // Counters are scoped to the current batch, not accumulated from earlier batches.
       completedCandidates: counts.COMPLETED ?? job.completedCandidates,
       failedCandidates: counts.FAILED ?? job.failedCandidates,
       creditsReserved: job.creditsReserved,
@@ -151,10 +164,14 @@ export class ScreeningService {
       take: input.pageSize,
     });
 
-    const counts = await this.repository.countCandidatesByState(items.map((job) => job.id));
+    const counts = await this.repository.countCandidatesByBatchState(
+      items.map((job) => job.batches[0]?.id).filter((batchId): batchId is string => !!batchId),
+    );
 
     return {
-      items: items.map((job) => this.toSummary(job, counts.get(job.id) ?? {})),
+      items: items.map((job) =>
+        this.toSummary(job, counts.get(job.batches[0]?.id ?? '') ?? {}),
+      ),
       total,
       page: input.page,
       pageSize: input.pageSize,
@@ -167,23 +184,29 @@ export class ScreeningService {
     if (!job || job.userId !== userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');
     }
-    const counts = await this.repository.countCandidatesByState([job.id]);
-    return this.toDetail(job, counts.get(job.id) ?? {});
+    const currentBatchId = job.batches[0]?.id;
+    const counts = currentBatchId
+      ? await this.repository.countCandidatesByBatchState([currentBatchId])
+      : new Map<string, Record<string, number>>();
+    return this.toDetail(job, counts.get(currentBatchId ?? '') ?? {});
   }
 
   /**
    * Refreshed job summary.
    *
-   * Used by the batch upload after it has written candidates and moved the job to
-   * `QUEUED`, so the response and the job list always agree on the counters.
+   * Used after an upload writes candidates so the response and job list agree on the
+   * current batch counters.
    */
   async jobSummary(userId: string, jobId: string): Promise<ScreeningJobSummary> {
     const job = await this.repository.findJobById(jobId);
     if (!job || job.userId !== userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');
     }
-    const counts = await this.repository.countCandidatesByState([job.id]);
-    return this.toSummary(job, counts.get(job.id) ?? {});
+    const currentBatchId = job.batches[0]?.id;
+    const counts = currentBatchId
+      ? await this.repository.countCandidatesByBatchState([currentBatchId])
+      : new Map<string, Record<string, number>>();
+    return this.toSummary(job, counts.get(currentBatchId ?? '') ?? {});
   }
 
   async cancelJob(userId: string, jobId: string): Promise<ScreeningJobDetail> {
@@ -202,11 +225,15 @@ export class ScreeningService {
 
     // Cancelling releases the credit hold: candidates that already finished stay charged,
     // everything still queued or running is failed and its reservation released.
-    await this.runner.cancelRemaining(jobId, 'Sesi screening dibatalkan.');
+    const currentBatchId = existing.batches[0]?.id;
+    if (!currentBatchId) {
+      throw AppError.internal(new Error(`Screening job ${jobId} has no current batch`));
+    }
+    await this.runner.cancelRemaining(jobId, currentBatchId, 'Sesi screening dibatalkan.');
 
     const cancelled = await this.repository.findJobById(jobId);
-    const counts = await this.repository.countCandidatesByState([jobId]);
-    return this.toDetail(cancelled ?? job, counts.get(jobId) ?? {});
+    const counts = await this.repository.countCandidatesByBatchState([currentBatchId]);
+    return this.toDetail(cancelled ?? job, counts.get(currentBatchId) ?? {});
   }
 
   async progress(userId: string, jobId: string): Promise<ScreeningProgress> {
@@ -215,8 +242,11 @@ export class ScreeningService {
       throw AppError.notFound('Sesi screening tidak ditemukan.');
     }
 
-    const counts = await this.repository.countCandidatesByState([job.id]);
-    const states = counts.get(job.id) ?? {};
+    const currentBatchId = job.batches[0]?.id;
+    const counts = currentBatchId
+      ? await this.repository.countCandidatesByBatchState([currentBatchId])
+      : new Map<string, Record<string, number>>();
+    const states = counts.get(currentBatchId ?? '') ?? {};
     const queued = states.QUEUED ?? 0;
     const processing = states.PROCESSING ?? 0;
     const completed = states.COMPLETED ?? 0;

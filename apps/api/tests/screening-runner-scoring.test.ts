@@ -34,13 +34,13 @@ const ENVELOPE = {
 
 function fakeRepository() {
   const finished: Array<Record<string, unknown>> = [];
-  const counts = new Map<string, Record<string, number>>([['job-1', { COMPLETED: 1 }]]);
 
   const repository = {
     async findCandidateWithJob() {
       return {
         id: 'cand-1',
         jobId: 'job-1',
+        batchId: 'batch-1',
         candidateName: 'Andi',
         // The point of the test: the row as loaded before processing has no evidence yet.
         analysisJson: null,
@@ -57,6 +57,7 @@ function fakeRepository() {
           scoringConfigurationVersion: '1.0.0',
           requirementVersion: 1,
           categoryWeights: null,
+          batches: [{ id: 'batch-1' }],
         },
       };
     },
@@ -68,8 +69,8 @@ function fakeRepository() {
       finished.push(input);
     },
     async recordJobEvent() {},
-    async countCandidatesByState() {
-      return counts;
+    async countCandidatesByBatchState() {
+      return new Map([['batch-1', { COMPLETED: 1 }]]);
     },
     async findJobById() {
       return {
@@ -81,6 +82,7 @@ function fakeRepository() {
         categoryWeights: null,
         preferenceVersion: 0,
         scoringConfigurationVersion: '1.0.0',
+        batches: [{ id: 'batch-1' }],
       };
     },
     async finalizeJob() {

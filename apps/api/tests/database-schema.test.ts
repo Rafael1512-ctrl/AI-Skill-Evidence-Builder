@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it } from 'vitest';
 
 import { startTestDatabase, stopTestDatabase } from './helpers/db.js';
@@ -110,6 +111,64 @@ describe('database schema', () => {
     }
   });
 
+  it('migrates existing screening sessions and candidates into batch 1', async () => {
+    const database = new PGlite();
+    await database.waitReady;
+    try {
+      const folders = readdirSync(migrationsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort();
+      const batchMigration = '20261129000000_screening_batches';
+      const previousMigrations = folders
+        .filter((folder) => folder < batchMigration)
+        .map((folder) => readFileSync(join(migrationsDir, folder, 'migration.sql'), 'utf8'))
+        .join('\n');
+
+      await database.exec(previousMigrations);
+      await database.exec(`
+        INSERT INTO "users" ("id", "email", "updated_at")
+        VALUES ('legacy-user', 'legacy@example.com', CURRENT_TIMESTAMP);
+        INSERT INTO "screening_jobs" (
+          "id", "user_id", "title", "description",
+          "scoring_configuration_version", "preference_version", "updated_at"
+        ) VALUES (
+          'legacy-job', 'legacy-user', 'Legacy session', 'A session from before batches',
+          'scoring-v1', 0, CURRENT_TIMESTAMP
+        );
+        INSERT INTO "screening_candidates" (
+          "id", "job_id", "candidate_name", "file_name", "updated_at"
+        ) VALUES (
+          'legacy-candidate', 'legacy-job', 'Candidate', 'candidate.pdf', CURRENT_TIMESTAMP
+        );
+      `);
+      await database.exec(
+        readFileSync(join(migrationsDir, batchMigration, 'migration.sql'), 'utf8'),
+      );
+
+      const migrated = await database.query<{
+        batch_number: number;
+        candidate_batch_id: string;
+        batch_id: string;
+      }>(`
+        SELECT batch."batch_number", candidate."batch_id" AS candidate_batch_id, batch."id" AS batch_id
+        FROM "screening_batches" AS batch
+        JOIN "screening_candidates" AS candidate ON candidate."batch_id" = batch."id"
+        WHERE batch."job_id" = 'legacy-job' AND candidate."id" = 'legacy-candidate'
+      `);
+
+      expect(migrated.rows).toEqual([
+        {
+          batch_number: 1,
+          candidate_batch_id: 'legacy-batch-legacy-job',
+          batch_id: 'legacy-batch-legacy-job',
+        },
+      ]);
+    } finally {
+      await database.close();
+    }
+  });
+
   it('creates one table per mapped model', () => {
     const tables = mappedTables(schema);
     const createdTables = [...migration.matchAll(/CREATE TABLE "([^"]+)"/g)].map(
@@ -151,6 +210,7 @@ describe('database schema', () => {
       'payment_webhook_events_event_key_key',
       'recruiter_preference_versions_user_id_version_key',
       'screening_requirements_job_id_sort_order_key',
+      'screening_batches_job_id_batch_number_key',
       'screening_criterion_results_candidate_id_requirement_id_key',
     ];
 
@@ -170,7 +230,9 @@ describe('database schema', () => {
       'cv_analyses_user_id_fkey',
       'cv_enhancements_user_id_fkey',
       'screening_jobs_user_id_fkey',
+      'screening_batches_job_id_fkey',
       'screening_candidates_job_id_fkey',
+      'screening_candidates_batch_id_fkey',
       'screening_criterion_results_candidate_id_fkey',
       'evidence_items_candidate_id_fkey',
       'testimonials_user_id_fkey',

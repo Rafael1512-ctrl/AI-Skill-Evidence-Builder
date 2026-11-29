@@ -717,6 +717,7 @@ model ScreeningJob {
   user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   reservation  CreditReservation?     @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   requirements ScreeningRequirement[]
+  batches       ScreeningBatch[]
   candidates   ScreeningCandidate[]
   reports      GeneratedReport[]
   events       ScreeningJobEvent[]
@@ -724,6 +725,20 @@ model ScreeningJob {
   @@index([userId, createdAt])
   @@index([state])
   @@map("screening_jobs")
+}
+
+model ScreeningBatch {
+  id          String   @id @default(cuid())
+  jobId       String   @map("job_id")
+  batchNumber Int      @map("batch_number")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  job        ScreeningJob        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidates ScreeningCandidate[]
+
+  @@unique([jobId, batchNumber])
+  @@index([jobId, createdAt])
+  @@map("screening_batches")
 }
 
 model ScreeningRequirement {
@@ -748,8 +763,9 @@ model ScreeningRequirement {
 }
 
 model ScreeningCandidate {
-  id    String @id @default(cuid())
-  jobId String @map("job_id")
+  id      String @id @default(cuid())
+  jobId   String @map("job_id")
+  batchId String @map("batch_id")
 
   candidateName String @map("candidate_name")
   fileName      String @map("file_name")
@@ -783,11 +799,13 @@ model ScreeningCandidate {
   completedAt DateTime? @map("completed_at")
 
   job      ScreeningJob               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  batch    ScreeningBatch             @relation(fields: [batchId], references: [id], onDelete: Cascade)
   criteria ScreeningCriterionResult[]
   evidence EvidenceItem[]
 
   @@index([jobId, state])
   @@index([jobId, score])
+  @@index([batchId, state])
   @@map("screening_candidates")
 }
 

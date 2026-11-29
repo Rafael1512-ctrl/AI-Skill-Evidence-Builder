@@ -155,6 +155,25 @@ export function useCreateScreeningJobMutation() {
   });
 }
 
+export function useCreateScreeningBatchMutation(jobId: string) {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation<ScreeningJobDetail, Error, void>({
+    mutationFn: async () => {
+      const response = await apiRequest(`/api/screening/jobs/${jobId}/batches`, {
+        method: 'POST',
+        token,
+        schema: screeningJobResponseSchema,
+      });
+      return response.job;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['screening'] });
+    },
+  });
+}
+
 export function useUploadCandidatesMutation(jobId: string) {
   const { token } = useAuth();
   const queryClient = useQueryClient();

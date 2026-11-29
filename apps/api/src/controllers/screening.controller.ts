@@ -83,6 +83,15 @@ export async function getJob(req: Request, res: Response): Promise<void> {
   res.json({ data: { job } });
 }
 
+/** POST /api/screening/jobs/:jobId/batches - opens the next sequential batch. */
+export async function createScreeningBatch(req: Request, res: Response): Promise<void> {
+  const auth = currentAuth(req);
+  const { jobId } = validatedParams<{ jobId: string }>(req);
+
+  const job = await screeningBatchService.createNextBatch(auth.userId, jobId);
+  res.status(201).json({ data: { job } });
+}
+
 /** PATCH /api/screening/jobs/:jobId - cancels a job that has not finished. */
 export async function updateJobState(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);

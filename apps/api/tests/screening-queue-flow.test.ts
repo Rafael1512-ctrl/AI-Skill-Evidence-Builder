@@ -207,6 +207,52 @@ describe('screening queue flow', () => {
     expect(types).toContain('PROGRESS');
   });
 
+  it('processes a second sequential batch in the same screening session', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+    setCandidateProcessor(passingProcessor());
+    await startScreeningWorker();
+
+    await upload(jobId, ['andi.pdf']);
+    await queue.waitForIdle();
+
+    const nextBatch = await request(app)
+      .post(`/api/screening/jobs/${jobId}/batches`)
+      .set(bearer(session));
+    expect(nextBatch.status, JSON.stringify(nextBatch.body)).toBe(201);
+    expect(nextBatch.body.data.job.currentBatchNumber).toBe(2);
+
+    await upload(jobId, ['budi.pdf']);
+    await queue.waitForIdle();
+
+    const batches = await ctx.prisma.screeningBatch.findMany({
+      where: { jobId },
+      orderBy: { batchNumber: 'asc' },
+    });
+    const candidates = await candidatesOf(jobId);
+    expect(batches.map((batch) => batch.batchNumber)).toEqual([1, 2]);
+    expect(candidates.map((candidate) => candidate.batchId)).toEqual([
+      batches[0]?.id,
+      batches[1]?.id,
+    ]);
+    expect(candidates.map((candidate) => candidate.state)).toEqual(['COMPLETED', 'COMPLETED']);
+
+    const job = await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } });
+    expect(job).toMatchObject({
+      state: 'COMPLETED',
+      totalCandidates: 1,
+      completedCandidates: 1,
+      creditsCharged: unitCredits,
+      creditsReserved: 0,
+    });
+    const reservations = await ctx.prisma.creditReservation.findMany({
+      where: { referenceId: jobId },
+    });
+    expect(reservations).toHaveLength(2);
+    expect(reservations.every((reservation) => reservation.state === 'SETTLED')).toBe(true);
+    expect((await wallet()).body.data.balance).toBe(10 - 2 * unitCredits);
+  });
+
   it('retries a transient failure and completes on the next attempt', async () => {
     const jobId = await createJob();
     await grantCredits(10);

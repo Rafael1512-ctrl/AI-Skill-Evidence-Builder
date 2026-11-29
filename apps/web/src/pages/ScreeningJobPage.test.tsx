@@ -42,6 +42,8 @@ const PROFILE = {
 const JOB_SUMMARY = {
   id: 'job-1',
   title: 'Backend Engineer',
+  currentBatchId: 'batch-1',
+  currentBatchNumber: 1,
   state: 'COMPLETED',
   totalCandidates: 2,
   queuedCandidates: 0,
@@ -254,6 +256,7 @@ function respondWith({
   wallet?: Parameters<typeof walletBody>[0];
   estimate?: Parameters<typeof estimateBody>[0];
 } = {}) {
+  let activeJob = job as Record<string, unknown>;
   fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
     if (url.includes('/api/profile')) {
       return jsonResponse({
@@ -271,6 +274,22 @@ function respondWith({
     }
     if (url.includes('/start') && init?.method === 'POST') {
       return jsonResponse({ data: { job: { ...job, state: 'QUEUED' } } });
+    }
+    if (url.endsWith('/batches') && init?.method === 'POST') {
+      activeJob = {
+        ...activeJob,
+        currentBatchId: 'batch-2',
+        currentBatchNumber: 2,
+        state: 'CREATED',
+        totalCandidates: 0,
+        queuedCandidates: 0,
+        completedCandidates: 0,
+        failedCandidates: 0,
+        creditsCharged: 0,
+        startedAt: null,
+        completedAt: null,
+      };
+      return jsonResponse({ data: { job: activeJob } });
     }
     if (url.includes('/verification/estimate')) {
       return jsonResponse(estimateBody(estimate));
@@ -322,7 +341,7 @@ function respondWith({
     if (url.includes('/reports')) {
       return jsonResponse({ data: { reports: { items: [], page: 1, pageSize: 10, total: 0 } } });
     }
-    return jsonResponse({ data: { job } });
+    return jsonResponse({ data: { job: activeJob } });
   });
 }
 
@@ -413,6 +432,25 @@ describe('ScreeningJobPage', () => {
     expect(await screen.findByText('Unggah batch CV')).toBeInTheDocument();
     expect(screen.getByLabelText('Berkas CV')).toBeInTheDocument();
     expect(screen.getByText(/Hingga 50 PDF, atau satu ZIP/)).toBeInTheDocument();
+  });
+
+  it('creates the next sequential batch from the completed session', async () => {
+    const user = userEvent.setup();
+    respondWith();
+    renderJobPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Tambah Batch Baru' }));
+
+    expect(
+      await screen.findByText('Batch 2 siap diisi.'),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/api/screening/jobs/job-1/batches') && init?.method === 'POST',
+      ),
+    ).toBe(true);
+    expect(await screen.findByText('Unggah batch CV')).toBeInTheDocument();
   });
 
   it('surfaces a failed results request instead of an empty table', async () => {

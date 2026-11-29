@@ -28,10 +28,11 @@ import { withEnv } from './helpers/env.js';
 const CANDIDATE = {
   id: 'cand-1',
   jobId: 'job-1',
+  batchId: 'batch-1',
   candidateName: 'Andi Pratama',
   cvText:
     'Andi Pratama\nhttps://github.com/andi | https://www.linkedin.com/in/andi | https://andi.dev',
-  job: { id: 'job-1', userId: 'user-1' },
+  job: { id: 'job-1', userId: 'user-1', batches: [{ id: 'batch-1' }] },
 };
 
 interface SnapshotInput {
@@ -50,7 +51,7 @@ function makeRepository(
     candidate?: unknown;
     snapshots?: SnapshotInput[];
     /** The job the preflight checks ownership against; `null` simulates a missing job. */
-    job?: { id: string; userId: string } | null;
+    job?: { id: string; userId: string; batches?: Array<{ id: string }> } | null;
     /** Candidate rows for the bulk preflight / run. */
     candidates?: VerificationCandidateRow[];
   } = {},
@@ -59,7 +60,13 @@ function makeRepository(
   const evidence: Array<{ quote: string; source: string; url: string | null }> = [];
   const statuses: string[] = [];
   let sequence = 0;
-  const job = options.job === undefined ? { id: 'job-1', userId: 'user-1' } : options.job;
+  const job =
+    options.job === undefined
+      ? { id: 'job-1', userId: 'user-1', batches: [{ id: 'batch-1' }] }
+      : options.job && {
+          ...options.job,
+          batches: options.job.batches ?? [{ id: 'batch-1' }],
+        };
   // A local copy, so a test can move a candidate's state after one run without leaking into
   // the next test through the shared fixture.
   const candidates: VerificationCandidateRow[] = (options.candidates ?? []).map((candidate) => ({

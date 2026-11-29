@@ -66,6 +66,8 @@ describe('HrdDashboardPage', () => {
               {
                 id: 'job-1',
                 title: 'Product Designer',
+                currentBatchId: 'batch-1',
+                currentBatchNumber: 1,
                 state: 'PROCESSING',
                 totalCandidates: 8,
                 queuedCandidates: 2,

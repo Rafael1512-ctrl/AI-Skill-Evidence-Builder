@@ -40,6 +40,8 @@ const PROFILE = {
 const JOB = {
   id: 'job-1',
   title: 'Backend Engineer',
+  currentBatchId: 'batch-1',
+  currentBatchNumber: 1,
   state: 'COMPLETED',
   totalCandidates: 3,
   queuedCandidates: 0,

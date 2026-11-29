@@ -177,7 +177,7 @@ export class ScreeningRunnerService {
       await this.failCandidate(candidate, reason);
     }
 
-    await this.finalizeIfComplete(candidate.jobId);
+    await this.finalizeIfComplete(candidate.jobId, candidate.batchId);
   }
 
   /**
@@ -190,6 +190,7 @@ export class ScreeningRunnerService {
    */
   async finalizeIfComplete(
     jobId: string,
+    batchId?: string,
   ): Promise<'COMPLETED' | 'PARTIALLY_COMPLETED' | 'FAILED' | null> {
     const job = await this.repository.findJobById(jobId);
     if (!job) return null;
@@ -197,8 +198,10 @@ export class ScreeningRunnerService {
       return job.state as 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'FAILED';
     }
 
-    const countsByState = await this.repository.countCandidatesByState([jobId]);
-    const raw = countsByState.get(jobId) ?? {};
+    const activeBatchId = batchId ?? job.batches[0]?.id;
+    if (!activeBatchId || job.batches[0]?.id !== activeBatchId) return null;
+    const countsByState = await this.repository.countCandidatesByBatchState([activeBatchId]);
+    const raw = countsByState.get(activeBatchId) ?? {};
     const counts: CandidateCounts = {
       queued: raw.QUEUED ?? 0,
       processing: raw.PROCESSING ?? 0,
@@ -245,15 +248,16 @@ export class ScreeningRunnerService {
    * Candidates that already finished keep their result and are still charged; everything
    * else is failed and its hold released, so cancelling never leaks reserved credits.
    */
-  async cancelRemaining(jobId: string, reason: string): Promise<void> {
+  async cancelRemaining(jobId: string, batchId: string, reason: string): Promise<void> {
     await this.repository.failOpenCandidates({
       jobId,
+      batchId,
       reason,
       completedAt: new Date(),
     });
 
-    const countsByState = await this.repository.countCandidatesByState([jobId]);
-    const raw = countsByState.get(jobId) ?? {};
+    const countsByState = await this.repository.countCandidatesByBatchState([batchId]);
+    const raw = countsByState.get(batchId) ?? {};
     const completed = raw.COMPLETED ?? 0;
 
     const job = await this.repository.findJobById(jobId);

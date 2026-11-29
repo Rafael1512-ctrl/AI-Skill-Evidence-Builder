@@ -159,6 +159,8 @@ describe('batch upload contract', () => {
   const JOB = {
     id: 'job_1',
     title: 'Backend Engineer',
+    currentBatchId: 'batch_1',
+    currentBatchNumber: 1,
     state: 'QUEUED',
     totalCandidates: 1,
     queuedCandidates: 1,

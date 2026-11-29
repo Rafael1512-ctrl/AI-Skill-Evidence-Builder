@@ -130,17 +130,22 @@ negative. A repeated webhook delivery is a no-op (`PaymentWebhookEvent.event_key
 | POST   | `/screening/jobs`                                             | session | Creates a job in `CREATED`, freezing all four versions                                                                                |
 | GET    | `/screening/jobs`                                             | session | Own jobs, newest first                                                                                                                |
 | GET    | `/screening/jobs/:jobId`                                      | session | Detail plus requirements                                                                                                              |
+| POST   | `/screening/jobs/:jobId/batches`                              | session | Creates the next sequential batch after the active batch is terminal                                                                  |
 | PATCH  | `/screening/jobs/:jobId`                                      | session | Cancel only; releases the credit hold                                                                                                 |
 | GET    | `/screening/jobs/:jobId/progress`                             | session | Polled by the UI while a batch runs                                                                                                   |
-| POST   | `/screening/jobs/:jobId/start`                                | session | Holds `HRD_SCREEN_PER_CV` per uploaded CV and queues the batch; `402` if unaffordable, `409` if already started
-| POST   | `/screening/jobs/:jobId/candidates`                           | session | Batch upload: ≤50 PDFs or one ZIP (`files`); stores the list only, nothing runs or is charged                                                      |
-| GET    | `/screening/jobs/:jobId/candidates`                           | session | Batch metadata; never returns `cv_text`                                                                                               |
-| GET    | `/screening/jobs/:jobId/results`                              | session | Ranked results with per-criterion evidence                                                                                            |
+| POST   | `/screening/jobs/:jobId/start`                                | session | Holds `HRD_SCREEN_PER_CV` per uploaded CV in the active batch and queues it; `402` if unaffordable, `409` if already started           |
+| POST   | `/screening/jobs/:jobId/candidates`                           | session | Uploads up to 50 PDFs or one ZIP (`files`) into the active batch; upload alone is not charged                                           |
+| GET    | `/screening/jobs/:jobId/candidates`                           | session | Active-batch metadata; never returns `cv_text`                                                                                         |
+| GET    | `/screening/jobs/:jobId/results`                              | session | Active-batch ranked results with per-criterion evidence                                                                                |
 | POST   | `/screening/jobs/:jobId/reports`                              | session | Renders `{ "format": "CSV" \| "PDF" }`, not billed separately                                                                         |
 | GET    | `/screening/jobs/:jobId/reports`                              | session | Report history (metadata only)                                                                                                        |
 | POST   | `/screening/jobs/:jobId/candidates/:candidateId/verification` | session | Checks the links a CV contains (GitHub/portfolio; LinkedIn never fetched), `EVIDENCE_VERIFICATION` once per verified candidate        |
 | GET    | `/screening/jobs/:jobId/verification/estimate`                | session | Bulk preflight: server-resolved `unitCredits`, eligible/in-progress/already-verified/no-link counts, total plus balance and shortfall |
 | POST   | `/screening/jobs/:jobId/verification`                         | session | Bulk verification: one hold for the whole eligible set, settled for the candidates whose page was actually fetched                    |
+
+Every new session starts with batch 1. After its active batch reaches a terminal state, `POST
+/screening/jobs/:jobId/batches` creates the next number; uploads, progress and results then refer
+to that active batch. Existing sessions and candidates migrate into batch 1.
 
 **Verification credits.** `EVIDENCE_VERIFICATION` is priced per candidate and resolved
 server-side from the `packages/shared` defaults plus any `FeaturePricing` override; the browser

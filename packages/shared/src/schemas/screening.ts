@@ -213,6 +213,8 @@ export const screeningJobStateUpdateSchema = z.object({
 export const screeningJobSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
+  currentBatchId: z.string(),
+  currentBatchNumber: z.number().int().min(1),
   state: z.enum(SCREENING_JOB_STATES),
   totalCandidates: z.number().int().min(0),
   queuedCandidates: z.number().int().min(0),

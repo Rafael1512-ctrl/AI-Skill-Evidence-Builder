@@ -141,7 +141,12 @@ export class PortfolioVerificationService {
 
   async verifyCandidate(input: VerifyCandidateInput): Promise<CandidateVerificationResult> {
     const candidate = await this.repository.findCandidateWithJob(input.candidateId);
-    if (!candidate || candidate.job.userId !== input.userId || candidate.jobId !== input.jobId) {
+    if (
+      !candidate ||
+      candidate.job.userId !== input.userId ||
+      candidate.jobId !== input.jobId ||
+      candidate.batchId !== candidate.job.batches[0]?.id
+    ) {
       throw AppError.notFound('Kandidat tidak ditemukan pada sesi screening ini.');
     }
 
@@ -215,8 +220,8 @@ export class PortfolioVerificationService {
    * cannot drift from what is actually charged.
    */
   async planVerification(input: PlanVerificationInput): Promise<ScreeningVerificationEstimate> {
-    await this.requireOwnedJob(input.userId, input.jobId);
-    const candidates = await this.repository.listCandidatesForVerification(input.jobId);
+    const batchId = await this.requireOwnedJob(input.userId, input.jobId);
+    const candidates = await this.repository.listCandidatesForVerification(input.jobId, batchId);
     return this.buildEstimate(input.userId, this.partitionCandidates(candidates));
   }
 
@@ -233,9 +238,9 @@ export class PortfolioVerificationService {
    * so a replayed request cannot charge twice.
    */
   async verifyCandidates(input: PlanVerificationInput): Promise<BulkVerificationResult> {
-    await this.requireOwnedJob(input.userId, input.jobId);
+    const batchId = await this.requireOwnedJob(input.userId, input.jobId);
     const partition = this.partitionCandidates(
-      await this.repository.listCandidatesForVerification(input.jobId),
+      await this.repository.listCandidatesForVerification(input.jobId, batchId),
     );
     const estimate = await this.buildEstimate(input.userId, partition);
 
@@ -341,11 +346,16 @@ export class PortfolioVerificationService {
     };
   }
 
-  private async requireOwnedJob(userId: string, jobId: string): Promise<void> {
+  private async requireOwnedJob(userId: string, jobId: string): Promise<string> {
     const job = await this.repository.findJobById(jobId);
     if (!job || job.userId !== userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');
     }
+    const currentBatchId = job.batches[0]?.id;
+    if (!currentBatchId) {
+      throw AppError.notFound('Batch screening tidak ditemukan.');
+    }
+    return currentBatchId;
   }
 
   /**

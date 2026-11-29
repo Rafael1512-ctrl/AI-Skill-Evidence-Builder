@@ -18,7 +18,7 @@
 | Generated client   | `apps/api/src/generated/prisma` (git-ignored, rebuilt by `npm run gen`) |
 | Connection config  | `apps/api/prisma.config.ts` (Prisma 7 moved URLs out of the schema)     |
 | Migrations         | `apps/api/prisma/migrations/<timestamp>_<name>/migration.sql`           |
-| Current migrations | `20260926000000_init` (single initial migration)                        |
+| Current migrations | `20260926000000_init`, `20261105000000_async_cv_processing`, `20261129000000_screening_batches` |
 
 No environment has ever been deployed, so the `prompt_version` columns added in Phases 6
 and 7 were folded into `20260926000000_init` rather than added as separate migration
@@ -129,7 +129,8 @@ COMPLETED|FAILED`; `reservation_id` is unique and `cv_analyses.audit_job_id` is 
 | ----------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `RecruiterPreference`         | `recruiter_preferences`          | Current structured preferences for a recruiter + monotonic `version`.                                                   |
 | `RecruiterPreferenceVersion`  | `recruiter_preference_versions`  | Immutable snapshot per version, so old results stay reproducible.                                                       |
-| `ScreeningJob`                | `screening_jobs`                 | One batch screening, its state, frozen configuration versions, progress counters and credit totals.                     |
+| `ScreeningJob`                | `screening_jobs`                 | A screening session, its frozen configuration versions and active-batch progress/credit totals.                         |
+| `ScreeningBatch`              | `screening_batches`              | Sequential batches belonging to one screening session.                                                                   |
 | `ScreeningRequirement`        | `screening_requirements`         | One criterion: text, category, `REQUIRED`/`PREFERRED`/`BONUS`, weight, `hard_requirement`.                              |
 | `ScreeningCandidate`          | `screening_candidates`           | One CV in a batch: extracted text, state, score, eligibility, structured analysis.                                      |
 | `ScreeningCriterionResult`    | `screening_criterion_results`    | Per candidate × requirement outcome: evidence status, verification status, confidence, earned score, normalised weight. |
@@ -171,11 +172,11 @@ Key details:
 
 #### Batch upload and the credit hold (Phase 11)
 
-- **One batch per job.** `POST /api/screening/jobs/:jobId/candidates` accepts up to
-  `LIMITS.MAX_SCREENING_CVS` (50) PDFs, or one ZIP bounded by `MAX_ZIP_ENTRIES` and
-  `MAX_ZIP_UNCOMPRESSED_BYTES`, in the multipart field `files`. A second upload for a job
-  that already has candidates is rejected with `409`, so `screening_jobs.reservation_id`
-  and `credits_reserved` always describe exactly one batch.
+- **One session has sequential batches.** Every new `ScreeningJob` starts with
+  `ScreeningBatch.batchNumber = 1`. After the active batch is terminal,
+  `POST /api/screening/jobs/:jobId/batches` creates the next number transactionally. A duplicate
+  or premature request is rejected with `409`; `(job_id, batch_number)` is unique. Uploads and
+  candidate/progress/result reads target only the active batch.
 - **Credits are reserved when the recruiter starts the batch, not at upload.** A job with
   candidates stays `CREATED` until `POST /screening/jobs/:jobId/start`, which holds
   `HRD_SCREEN_PER_CV x uploaded` through `CreditService.reserve` (the amount is always
@@ -189,17 +190,17 @@ Key details:
   CV body and is never returned by `GET .../candidates`, which exposes metadata and
   processing state only. `text_hash` is the SHA-256 of that text, so a row can prove which
   content it was built from without keeping a second copy.
-- **A batch is one transaction:** every candidate row, the `screening_jobs` counter update
-  (`state = QUEUED`, `total_candidates`, `credits_reserved`, `reservation_id`) and the
+- **An upload is one transaction:** every candidate row, the active-batch `screening_jobs` counter update
+  (`total_candidates`) and the
   audit events (`CANDIDATE_QUEUED` per candidate, plus one `STATE_CHANGED`) commit
   together or not at all.
 - **Batch order is `file_name`, not `created_at`.** PostgreSQL's `now()` is
   transaction-stable, so all candidates of a batch share one `created_at`; the API
   therefore pages by `(file_name, id)` for a stable order. The upload response still
   returns the files in upload order.
-- **No migration was needed.** `screening_candidates`, `screening_jobs.reservation_id` /
-  `credits_reserved` and `ScreeningJobEventType.CANDIDATE_QUEUED` already existed from
-  Phase 3.
+- **Existing rows remain compatible.** The additive `20261129000000_screening_batches` migration
+  creates batch 1 for every existing session and links its existing candidates to that batch
+  before making `screening_candidates.batch_id` required.
 
 #### Queue processing and settlement (Phase 12)
 
@@ -532,7 +533,7 @@ queues, and idempotency lookups.
 | `cv_analyses(user_id, created_at)`, `cv_audit_jobs(user_id, created_at)`, `(status)`          | History views and durable audit-job polling.             |
 | `cv_enhancements(user_id, created_at)`, `(status)`                                            | History views and enhancement queue polling.             |
 | `screening_jobs(user_id, created_at)`, `(state)`                                              | Recruiter history and the worker's job queue.            |
-| `screening_candidates(job_id, state)`, `(job_id, score)`                                      | Progress polling (`n / total`) and ranked result pages.  |
+| `screening_candidates(batch_id, state)`, `(job_id, score)`                                    | Active-batch progress polling and ranked result pages.   |
 | `evidence_items(candidate_id)`, `(criterion_result_id)`                                       | Evidence fetch per candidate/criterion.                  |
 | `screening_job_events(job_id, created_at)`, `(type, created_at)`                              | Job timeline and admin failed-job views.                 |
 | `testimonials(status, created_at)`                                                            | Landing page lists only `APPROVED`, newest first.        |
@@ -629,7 +630,7 @@ IDENTITY ... CASCADE`).
   adjustment, reporting lists).
 - `migrate-deploy.test.ts` boots a PostgreSQL-wire server, runs the actual
   `prisma migrate deploy` binary against it, and asserts the migration is applied and
-  recorded in `_prisma_migrations` (24 application tables + the history table). This
+  recorded in `_prisma_migrations` (25 application tables + the history table). This
   covers the deployment code path - migration checksums, the history table and
   `prisma.config.ts` URL wiring - not just the raw SQL.
 - Still unverified: a live Supabase instance (no credentials in this environment, and the

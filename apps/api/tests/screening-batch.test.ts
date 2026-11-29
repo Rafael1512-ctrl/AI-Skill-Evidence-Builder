@@ -110,8 +110,39 @@ describe('screening batch upload API', () => {
     return request(app).post(`/api/screening/jobs/${jobId}/start`).set(bearer(target));
   }
 
+  function addBatch(jobId: string, target: DevSession = session) {
+    return request(app).post(`/api/screening/jobs/${jobId}/batches`).set(bearer(target));
+  }
+
   function list(jobId: string, query = '', target: DevSession = session) {
     return request(app).get(`/api/screening/jobs/${jobId}/candidates${query}`).set(bearer(target));
+  }
+
+  async function completeCurrentBatch(jobId: string): Promise<void> {
+    const batch = await ctx.prisma.screeningBatch.findFirst({
+      where: { jobId },
+      orderBy: { batchNumber: 'desc' },
+    });
+    if (!batch) throw new Error('Expected the session to have an active batch.');
+    const total = await ctx.prisma.screeningCandidate.count({
+      where: { jobId, batchId: batch.id },
+    });
+    await ctx.prisma.screeningCandidate.updateMany({
+      where: { jobId, batchId: batch.id },
+      data: { state: 'COMPLETED', completedAt: new Date() },
+    });
+    await ctx.prisma.screeningJob.update({
+      where: { id: jobId },
+      data: {
+        state: 'COMPLETED',
+        totalCandidates: total,
+        completedCandidates: total,
+        failedCandidates: 0,
+        creditsReserved: 0,
+        startedAt: new Date(),
+        completedAt: new Date(),
+      },
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -271,6 +302,20 @@ describe('screening batch upload API', () => {
 
     expect(response.status).toBe(404);
     expect(enqueued).toEqual([]);
+  });
+
+  it('requires an existing session with a finished batch before adding another', async () => {
+    const missing = await addBatch('missing-session');
+    expect(missing.status).toBe(404);
+
+    const jobId = await createJob();
+    const other = await signUpDevUser(app);
+    const hidden = await addBatch(jobId, other);
+    expect(hidden.status).toBe(404);
+
+    const premature = await addBatch(jobId);
+    expect(premature.status).toBe(409);
+    expect(await ctx.prisma.screeningBatch.count({ where: { jobId } })).toBe(1);
   });
 
   it('returns the hold and lets the recruiter retry when the queue is down', async () => {
@@ -441,18 +486,51 @@ describe('screening batch upload API', () => {
     expect(job?.reservationId).toBeNull();
   });
 
-  it('refuses a second batch for the same job', async () => {
+  it('adds sequential batches to one session and uploads into the active batch', async () => {
     const jobId = await createJob();
     await grantCredits(10);
 
     const first = await upload(jobId, [{ buffer: buildTextPdf(CV_LINES), name: 'andi.pdf' }]);
     expect(first.status).toBe(201);
+    await completeCurrentBatch(jobId);
+
+    const secondBatch = await addBatch(jobId);
+    expect(secondBatch.status, JSON.stringify(secondBatch.body)).toBe(201);
+    expect(secondBatch.body.data.job).toMatchObject({
+      state: 'CREATED',
+      totalCandidates: 0,
+      currentBatchNumber: 2,
+    });
+
+    const duplicate = await addBatch(jobId);
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.code).toBe('CONFLICT');
 
     const second = await upload(jobId, [{ buffer: buildTextPdf(CV_LINES), name: 'budi.pdf' }]);
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    expect(second.body.data.batch.job.currentBatchNumber).toBe(2);
+    const activeCandidates = await list(jobId);
+    expect(activeCandidates.body.data.candidates.total).toBe(1);
+    expect(activeCandidates.body.data.candidates.items[0].fileName).toBe('budi.pdf');
 
-    expect(second.status).toBe(409);
-    expect(second.body.error.code).toBe('CONFLICT');
-    expect(await ctx.prisma.screeningCandidate.count({ where: { jobId } })).toBe(1);
+    await completeCurrentBatch(jobId);
+    const thirdBatch = await addBatch(jobId);
+    expect(thirdBatch.status).toBe(201);
+    expect(thirdBatch.body.data.job.currentBatchNumber).toBe(3);
+
+    const batches = await ctx.prisma.screeningBatch.findMany({
+      where: { jobId },
+      orderBy: { batchNumber: 'asc' },
+    });
+    expect(batches.map((batch) => batch.batchNumber)).toEqual([1, 2, 3]);
+    const candidates = await ctx.prisma.screeningCandidate.findMany({
+      where: { jobId },
+      orderBy: { fileName: 'asc' },
+    });
+    expect(candidates.map((candidate) => candidate.batchId)).toEqual([
+      batches[0]?.id,
+      batches[1]?.id,
+    ]);
   });
 
   /* ------------------------------------------------------------------ */

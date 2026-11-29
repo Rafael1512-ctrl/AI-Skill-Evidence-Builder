@@ -21,6 +21,7 @@ import {
   useScreeningReportsQuery,
   useUploadCandidatesMutation,
   useCancelScreeningJobMutation,
+  useCreateScreeningBatchMutation,
   useExportScreeningReportMutation,
   useRefreshWhenScreeningFinishes,
   useStartScreeningMutation,
@@ -238,6 +239,7 @@ export function ScreeningJobPage() {
   useRefreshWhenScreeningFinishes(jobId, running);
   const reports = useScreeningReportsQuery(jobId);
   const upload = useUploadCandidatesMutation(jobId ?? '');
+  const createBatch = useCreateScreeningBatchMutation(jobId ?? '');
   const cancel = useCancelScreeningJobMutation(jobId ?? '');
   const exportReport = useExportScreeningReportMutation(jobId ?? '');
   const start = useStartScreeningMutation(jobId ?? '');
@@ -345,6 +347,7 @@ export function ScreeningJobPage() {
           <h1 className="text-2xl font-semibold tracking-tight">{detail.title}</h1>
           <ScreeningStateBadge state={detail.state} />
         </div>
+        <p className="text-sm font-medium">Batch {detail.currentBatchNumber}</p>
         <p className="text-sm text-[var(--color-content-muted)]">{detail.description}</p>
         <p className="text-xs text-[var(--color-content-muted)]">
           Konfigurasi skor {detail.scoringConfigurationVersion} · versi preferensi{' '}
@@ -449,6 +452,25 @@ export function ScreeningJobPage() {
             >
               Ekspor PDF
             </button>
+            {finished && detail.totalCandidates > 0 ? (
+              <button
+                type="button"
+                className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                disabled={createBatch.isPending}
+                onClick={() =>
+                  createBatch.mutate(undefined, {
+                    onSuccess: (nextJob) => {
+                      upload.reset();
+                      setFiles([]);
+                      setNotice(`Batch ${nextJob.currentBatchNumber} siap diisi.`);
+                    },
+                    onError: (error) => setNotice(error.message),
+                  })
+                }
+              >
+                {createBatch.isPending ? 'Membuat batch…' : 'Tambah Batch Baru'}
+              </button>
+            ) : null}
             {!finished ? (
               <button
                 type="button"
@@ -515,6 +537,11 @@ export function ScreeningJobPage() {
         ) : null}
 
         {notice ? <p className="text-sm text-[var(--color-content-muted)]">{notice}</p> : null}
+        {createBatch.isError ? (
+          <p role="alert" className="text-sm text-red-600">
+            {createBatch.error.message}
+          </p>
+        ) : null}
         {results.isError ? (
           <p role="alert" className="text-sm text-red-600">
             {(results.error as Error).message}
