@@ -6,7 +6,6 @@ import { formatDateTimeId, type ScreeningJobState } from '@aseb/shared';
 
 import { useAuth } from '../lib/auth.js';
 import {
-  useCancelScreeningJobMutation,
   useCreateScreeningJobMutation,
   useScreeningJobsQuery,
   type ScreeningJobSummary,
@@ -23,10 +22,16 @@ const STATE_LABELS: Record<ScreeningJobState, string> = {
   CANCELLED: 'Dibatalkan',
 };
 
-export function ScreeningStateBadge({ state }: { state: ScreeningJobState }) {
+export function ScreeningStateBadge({
+  state,
+  batchNumber,
+}: {
+  state: ScreeningJobState;
+  batchNumber: number;
+}) {
   return (
     <span className="rounded-full border border-[var(--color-border-subtle)] px-2 py-0.5 text-xs font-medium">
-      {STATE_LABELS[state]}
+      Batch {batchNumber} · {STATE_LABELS[state]}
     </span>
   );
 }
@@ -39,9 +44,6 @@ const ACTIVE_STATES: readonly ScreeningJobState[] = [
 ];
 
 function JobRow({ job }: { job: ScreeningJobSummary }) {
-  const cancel = useCancelScreeningJobMutation(job.id);
-  const canCancel = !['COMPLETED', 'FAILED', 'CANCELLED'].includes(job.state);
-
   return (
     <li className="flex flex-col gap-3 border-t border-[var(--color-border-subtle)] px-4 py-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
@@ -52,24 +54,12 @@ function JobRow({ job }: { job: ScreeningJobSummary }) {
           >
             {job.title}
           </Link>
-          <ScreeningStateBadge state={job.state} />
         </div>
         <p className="mt-1 text-xs text-[var(--color-content-muted)]">
-          {job.totalCandidates} kandidat · {job.completedCandidates} selesai ·{' '}
-          {job.failedCandidates} gagal · dibuat {formatDateTimeId(job.createdAt)}
+          {job.currentBatchNumber} batch · dibuat {formatDateTimeId(job.createdAt)}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {canCancel ? (
-          <button
-            type="button"
-            disabled={cancel.isPending}
-            onClick={() => cancel.mutate()}
-            className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--color-danger)] disabled:opacity-60"
-          >
-            {cancel.isPending ? 'Membatalkan…' : 'Batalkan'}
-          </button>
-        ) : null}
         <Link
           to={`/screening/${job.id}`}
           className="rounded-lg bg-[var(--color-content)] px-3 py-1.5 text-xs font-semibold text-[var(--color-surface)]"

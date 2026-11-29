@@ -107,14 +107,17 @@ describe('screening queue flow', () => {
     });
   }
 
-  async function upload(jobId: string, names: readonly string[]): Promise<void> {
+  async function uploadOnly(jobId: string, names: readonly string[]): Promise<void> {
     let call = request(app).post(`/api/screening/jobs/${jobId}/candidates`).set(bearer(session));
     for (const name of names) {
       call = call.attach('files', buildTextPdf(CV_LINES), name);
     }
     const response = await call;
     expect(response.status, JSON.stringify(response.body)).toBe(201);
+  }
 
+  async function upload(jobId: string, names: readonly string[]): Promise<void> {
+    await uploadOnly(jobId, names);
     const started = await request(app)
       .post(`/api/screening/jobs/${jobId}/start`)
       .set(bearer(session));
@@ -251,6 +254,146 @@ describe('screening queue flow', () => {
     expect(reservations).toHaveLength(2);
     expect(reservations.every((reservation) => reservation.state === 'SETTLED')).toBe(true);
     expect((await wallet()).body.data.balance).toBe(10 - 2 * unitCredits);
+  });
+
+  it('scores one selected CV, leaves the rest queued, then resumes only the remainder', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+    setCandidateProcessor(passingProcessor());
+    await startScreeningWorker();
+    await uploadOnly(jobId, ['andi.pdf', 'budi.pdf', 'citra.pdf']);
+
+    const candidates = await candidatesOf(jobId);
+    const selected = candidates.find((candidate) => candidate.fileName === 'budi.pdf');
+    if (!selected) throw new Error('Expected the selected candidate to exist');
+
+    const started = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start`)
+      .set(bearer(session))
+      .send({ runId: 'single-cv-run', candidateId: selected.id });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    await queue.waitForIdle();
+
+    const afterSingle = await candidatesOf(jobId);
+    expect(afterSingle.find((candidate) => candidate.id === selected.id)?.state).toBe('COMPLETED');
+    expect(afterSingle.filter((candidate) => candidate.state === 'QUEUED')).toHaveLength(2);
+    expect((await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } }))?.state).toBe(
+      'CREATED',
+    );
+    expect((await wallet()).body.data).toMatchObject({
+      balance: 10 - unitCredits,
+      reserved: 0,
+      available: 10 - unitCredits,
+    });
+
+    const resumed = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start`)
+      .set(bearer(session))
+      .send({ runId: 'remaining-cvs-run' });
+    expect(resumed.status, JSON.stringify(resumed.body)).toBe(201);
+    await queue.waitForIdle();
+
+    const finalJob = await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } });
+    expect(finalJob).toMatchObject({
+      state: 'COMPLETED',
+      completedCandidates: 3,
+      creditsCharged: unitCredits * 3,
+      creditsReserved: 0,
+    });
+    expect((await candidatesOf(jobId)).every((candidate) => candidate.state === 'COMPLETED')).toBe(
+      true,
+    );
+    expect((await wallet()).body.data.balance).toBe(10 - unitCredits * 3);
+  });
+
+  it('stops a bulk run after the active CV finishes and refunds only unprocessed CVs', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+
+    let activeStarted = (): void => {};
+    let releaseActive = (): void => {};
+    const startedSignal = new Promise<void>((resolve) => {
+      activeStarted = resolve;
+    });
+    const activeGate = new Promise<void>((resolve) => {
+      releaseActive = resolve;
+    });
+    setCandidateProcessor({
+      name: 'blocking-stub',
+      process: async ({ candidate }) => {
+        if (candidate.fileName === 'andi.pdf') {
+          activeStarted();
+          await activeGate;
+        }
+        return { summary: `Ringkasan ${candidate.candidateName}` };
+      },
+    });
+    await startScreeningWorker();
+    await uploadOnly(jobId, ['andi.pdf', 'budi.pdf', 'citra.pdf']);
+
+    const runId = 'graceful-screening-run';
+    const started = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start`)
+      .set(bearer(session))
+      .send({ runId });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    await startedSignal;
+
+    const staleCancellation = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start/cancel`)
+      .set(bearer(session))
+      .send({ runId: 'stale-run' });
+    expect(staleCancellation.body.data.cancellation.requested).toBe(false);
+
+    const cancellation = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start/cancel`)
+      .set(bearer(session))
+      .send({ runId });
+    expect(cancellation.status, JSON.stringify(cancellation.body)).toBe(200);
+    expect(cancellation.body.data.cancellation).toEqual({ runId, requested: true });
+
+    releaseActive();
+    await queue.waitForIdle();
+
+    let job = await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } });
+    let candidates = await candidatesOf(jobId);
+    expect(job).toMatchObject({
+      state: 'CREATED',
+      totalCandidates: 3,
+      completedCandidates: 1,
+      creditsCharged: unitCredits,
+      creditsReserved: 0,
+      reservationId: null,
+    });
+    expect(candidates.map((candidate) => candidate.state).sort()).toEqual([
+      'COMPLETED',
+      'QUEUED',
+      'QUEUED',
+    ]);
+    expect((await wallet()).body.data).toMatchObject({
+      balance: 10 - unitCredits,
+      reserved: 0,
+      available: 10 - unitCredits,
+    });
+
+    setCandidateProcessor(passingProcessor());
+    const resumed = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start`)
+      .set(bearer(session))
+      .send({ runId: 'resume-after-cancel' });
+    expect(resumed.status, JSON.stringify(resumed.body)).toBe(201);
+    await queue.waitForIdle();
+
+    job = await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } });
+    candidates = await candidatesOf(jobId);
+    expect(job).toMatchObject({
+      state: 'COMPLETED',
+      completedCandidates: 3,
+      creditsCharged: unitCredits * 3,
+      creditsReserved: 0,
+    });
+    expect(candidates.every((candidate) => candidate.state === 'COMPLETED')).toBe(true);
+    expect((await wallet()).body.data.balance).toBe(10 - unitCredits * 3);
   });
 
   it('retries a transient failure and completes on the next attempt', async () => {
@@ -528,40 +671,4 @@ describe('screening queue flow', () => {
     expect(balance.body.data.balance).toBe(10 - unitCredits);
   });
 
-  it('cancelling a queued batch fails its candidates and releases the hold', async () => {
-    const jobId = await createJob();
-    await grantCredits(10);
-    // No worker attached: the batch stays QUEUED, which is exactly what cancel must survive.
-    await upload(jobId, ['andi.pdf', 'budi.pdf']);
-
-    const before = await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } });
-    expect(before?.state).toBe('QUEUED');
-    expect(before?.creditsReserved).toBe(unitCredits * 2);
-
-    const response = await request(app)
-      .patch(`/api/screening/jobs/${jobId}`)
-      .set(bearer(session))
-      .send({ state: 'CANCELLED' });
-
-    expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(response.body.data.job).toMatchObject({ state: 'CANCELLED', creditsReserved: 0 });
-
-    const candidates = await candidatesOf(jobId);
-    expect(candidates.map((candidate) => candidate.state)).toEqual(['FAILED', 'FAILED']);
-    expect(candidates[0]?.failureReason).toContain('dibatalkan');
-
-    const reservation = await ctx.prisma.creditReservation.findFirst({
-      where: { referenceId: jobId },
-    });
-    expect(reservation?.state).toBe('SETTLED');
-    expect(reservation?.settledCredits).toBe(0);
-
-    const balance = await wallet();
-    expect(balance.body.data).toMatchObject({ balance: 10, reserved: 0, available: 10 });
-
-    const progress = await request(app)
-      .get(`/api/screening/jobs/${jobId}/progress`)
-      .set(bearer(session));
-    expect(progress.body.data.progress).toMatchObject({ finished: true, percent: 100 });
-  });
 });

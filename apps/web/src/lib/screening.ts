@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-query';
 
 import {
+  bulkVerificationCancellationResponseSchema,
+  candidateVerificationResponseSchema,
   bulkVerificationResponseSchema,
   screeningBatchUploadResponseSchema,
   screeningCandidateListResponseSchema,
@@ -20,6 +22,7 @@ import {
   screeningResultPayloadResponseSchema,
   screeningVerificationEstimateResponseSchema,
   type BulkVerificationResult,
+  type CandidateVerificationResult,
   type CreateScreeningJobRequest,
   type ReportFormat,
   type ScreeningBatchUploadResult,
@@ -100,20 +103,26 @@ export function useScreeningProgressQuery(job: ScreeningJobDetail | undefined) {
 
 export function useScreeningResultsQuery(
   jobId: string | undefined,
+  batchId: string | undefined,
   enabled = true,
   polling = false,
 ) {
   const { token, status } = useAuth();
 
   return useQuery({
-    queryKey: ['screening', 'results', jobId, token],
+    queryKey: ['screening', 'results', jobId, batchId, token],
     enabled: enabled && status === 'signed-in' && token !== null && Boolean(jobId),
     refetchInterval: polling ? POLL_INTERVAL_MS : false,
     queryFn: () =>
-      apiRequest(`/api/screening/jobs/${jobId as string}/results`, {
-        token,
-        schema: screeningResultPayloadResponseSchema,
-      }),
+      apiRequest(
+        `/api/screening/jobs/${jobId as string}/results${
+          batchId ? `?batchId=${encodeURIComponent(batchId)}` : ''
+        }`,
+        {
+          token,
+          schema: screeningResultPayloadResponseSchema,
+        },
+      ),
   });
 }
 
@@ -191,15 +200,20 @@ export function useUploadCandidatesMutation(jobId: string) {
   });
 }
 
-/** Reserves the credits and queues the uploaded batch. The API refuses a repeated start. */
+/** Reserves credits and starts either the remaining queue or one selected candidate. */
 export function useStartScreeningMutation(jobId: string) {
   const { token } = useAuth();
   const queryClient = useQueryClient();
 
-  return useMutation<ScreeningJobDetail, Error, void>({
-    mutationFn: async () => {
+  return useMutation<
+    ScreeningJobDetail,
+    Error,
+    { runId: string; candidateId?: string }
+  >({
+    mutationFn: async (input) => {
       const response = await apiRequest(`/api/screening/jobs/${jobId}/start`, {
         method: 'POST',
+        body: input,
         token,
         schema: screeningJobResponseSchema,
       });
@@ -208,6 +222,26 @@ export function useStartScreeningMutation(jobId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['screening'] });
       void queryClient.invalidateQueries({ queryKey: ['credits', 'wallet'] });
+    },
+  });
+}
+
+export function useCancelScreeningMutation(jobId: string) {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation<{ runId: string; requested: boolean }, Error, string>({
+    mutationFn: async (runId) => {
+      const response = await apiRequest(`/api/screening/jobs/${jobId}/start/cancel`, {
+        method: 'POST',
+        body: { runId },
+        token,
+        schema: bulkVerificationCancellationResponseSchema,
+      });
+      return response.cancellation;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['screening', 'job', jobId] });
     },
   });
 }
@@ -227,26 +261,6 @@ export function useRefreshWhenScreeningFinishes(jobId: string | undefined, runni
     }
     wasRunning.current = running;
   }, [jobId, queryClient, running]);
-}
-
-export function useCancelScreeningJobMutation(jobId: string) {
-  const { token } = useAuth();
-  const queryClient = useQueryClient();
-
-  return useMutation<ScreeningJobDetail, Error, void>({
-    mutationFn: async () => {
-      const response = await apiRequest(`/api/screening/jobs/${jobId}`, {
-        method: 'PATCH',
-        body: { state: 'CANCELLED' },
-        token,
-        schema: screeningJobResponseSchema,
-      });
-      return response.job;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['screening'] });
-    },
-  });
 }
 
 export function useExportScreeningReportMutation(jobId: string) {
@@ -302,12 +316,17 @@ function invalidateAfterVerification(queryClient: QueryClient, jobId: string): v
  * The server decides who is eligible and what one candidate costs, so the confirmation the
  * recruiter sees is exactly what the bulk run will charge - the browser never computes a price.
  */
-export function useVerificationEstimateQuery(jobId: string | undefined, enabled = true) {
+export function useVerificationEstimateQuery(
+  jobId: string | undefined,
+  enabled = true,
+  polling = false,
+) {
   const { token, status } = useAuth();
 
   return useQuery<ScreeningVerificationEstimate>({
     queryKey: ['screening', 'verification-estimate', jobId, token],
     enabled: enabled && status === 'signed-in' && token !== null && Boolean(jobId),
+    refetchInterval: polling ? POLL_INTERVAL_MS : false,
     queryFn: () =>
       apiRequest(`/api/screening/jobs/${jobId as string}/verification/estimate`, {
         token,
@@ -321,16 +340,55 @@ export function useVerifyAllCandidatesMutation(jobId: string) {
   const { token } = useAuth();
   const queryClient = useQueryClient();
 
-  return useMutation<BulkVerificationResult, Error, void>({
-    mutationFn: async () => {
+  return useMutation<BulkVerificationResult, Error, string>({
+    mutationFn: async (runId) => {
       const response = await apiRequest(`/api/screening/jobs/${jobId}/verification`, {
         method: 'POST',
+        body: { runId },
         token,
         schema: bulkVerificationResponseSchema,
       });
       return response.verification;
     },
-    onSuccess: () => {
+    onSettled: () => {
+      invalidateAfterVerification(queryClient, jobId);
+    },
+  });
+}
+
+export function useCancelBulkVerificationMutation(jobId: string) {
+  const { token } = useAuth();
+
+  return useMutation<{ runId: string; requested: boolean }, Error, string>({
+    mutationFn: async (runId) => {
+      const response = await apiRequest(`/api/screening/jobs/${jobId}/verification/cancel`, {
+        method: 'POST',
+        body: { runId },
+        token,
+        schema: bulkVerificationCancellationResponseSchema,
+      });
+      return response.cancellation;
+    },
+  });
+}
+
+export function useVerifyCandidateMutation(jobId: string) {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation<CandidateVerificationResult, Error, string>({
+    mutationFn: async (candidateId) => {
+      const response = await apiRequest(
+        `/api/screening/jobs/${jobId}/candidates/${encodeURIComponent(candidateId)}/verification`,
+        {
+          method: 'POST',
+          token,
+          schema: candidateVerificationResponseSchema,
+        },
+      );
+      return response.verification;
+    },
+    onSettled: () => {
       invalidateAfterVerification(queryClient, jobId);
     },
   });

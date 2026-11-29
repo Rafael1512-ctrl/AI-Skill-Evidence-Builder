@@ -62,6 +62,16 @@ const JOB_SUMMARY = {
 
 const JOB_DETAIL = {
   ...JOB_SUMMARY,
+  batches: [
+    {
+      id: 'batch-1',
+      batchNumber: 1,
+      state: 'COMPLETED',
+      totalCandidates: 2,
+      completedCandidates: 2,
+      failedCandidates: 0,
+    },
+  ],
   description: 'Kami mencari backend engineer berpengalaman dengan Node.js dan PostgreSQL.',
   screeningNotes: null,
   requirementVersion: 1,
@@ -208,6 +218,7 @@ function estimateBody(
     available: number;
     sufficient: boolean;
     shortfall: number;
+    candidates: Array<{ candidateId: string; candidateName: string }>;
   }> = {},
 ) {
   const available = overrides.available ?? 10;
@@ -228,7 +239,7 @@ function estimateBody(
         available,
         sufficient: overrides.sufficient ?? true,
         shortfall: overrides.shortfall ?? 0,
-        candidates: [
+        candidates: overrides.candidates ?? [
           { candidateId: 'cand-1', candidateName: 'Andi Pratama' },
           { candidateId: 'cand-2', candidateName: 'Budi Santoso' },
         ],
@@ -250,14 +261,18 @@ function respondWith({
   candidates = [CANDIDATE_ANDI, CANDIDATE_BUDI],
   wallet,
   estimate,
+  bulkResponse,
 }: {
   job?: unknown;
   candidates?: unknown[];
   wallet?: Parameters<typeof walletBody>[0];
   estimate?: Parameters<typeof estimateBody>[0];
+  bulkResponse?: () => Promise<ReturnType<typeof jsonResponse>>;
 } = {}) {
   let activeJob = job as Record<string, unknown>;
-  fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+  let activeCandidates = candidates;
+  fetchMock.mockImplementation(
+    async (url: string, init?: { method?: string; body?: BodyInit | null }) => {
     if (url.includes('/api/profile')) {
       return jsonResponse({
         data: {
@@ -272,14 +287,46 @@ function respondWith({
     if (url.includes('/api/credits/wallet')) {
       return jsonResponse(walletBody(wallet));
     }
-    if (url.includes('/start') && init?.method === 'POST') {
-      return jsonResponse({ data: { job: { ...job, state: 'QUEUED' } } });
+    if (url.endsWith('/start') && init?.method === 'POST') {
+      const requestBody = JSON.parse(String(init.body ?? '{}')) as { candidateId?: string };
+      activeJob = {
+        ...activeJob,
+        state: 'QUEUED',
+        creditsReserved:
+          (Number(activeJob.queuedCandidates ?? 0) || 1) *
+          (PRICING.find((item) => item.feature === 'HRD_SCREEN_PER_CV')?.credits ?? 1),
+      };
+      if (requestBody.candidateId) {
+        activeCandidates = activeCandidates.map((candidate) =>
+          (candidate as { candidateId?: string }).candidateId === requestBody.candidateId
+            ? { ...candidate, processingStatus: 'COMPLETED' }
+            : candidate,
+        );
+        activeJob = {
+          ...activeJob,
+          state: 'COMPLETED',
+          queuedCandidates: Math.max(0, Number(activeJob.queuedCandidates ?? 0) - 1),
+          completedCandidates: Number(activeJob.completedCandidates ?? 0) + 1,
+        };
+      }
+      return jsonResponse({ data: { job: activeJob } });
     }
     if (url.endsWith('/batches') && init?.method === 'POST') {
       activeJob = {
         ...activeJob,
         currentBatchId: 'batch-2',
         currentBatchNumber: 2,
+        batches: [
+          {
+            id: 'batch-2',
+            batchNumber: 2,
+            state: 'CREATED',
+            totalCandidates: 0,
+            completedCandidates: 0,
+            failedCandidates: 0,
+          },
+          ...activeJob.batches,
+        ],
         state: 'CREATED',
         totalCandidates: 0,
         queuedCandidates: 0,
@@ -294,7 +341,40 @@ function respondWith({
     if (url.includes('/verification/estimate')) {
       return jsonResponse(estimateBody(estimate));
     }
-    if (url.includes('/verification') && init?.method === 'POST') {
+    if (url.endsWith('/verification/cancel') && init?.method === 'POST') {
+      return jsonResponse({
+        data: { cancellation: { runId: 'bulk-run', requested: true } },
+      });
+    }
+    if (url.endsWith('/start/cancel') && init?.method === 'POST') {
+      const requestBody = JSON.parse(String(init.body ?? '{}')) as { runId: string };
+      activeJob = {
+        ...activeJob,
+        state: 'CREATED',
+        queuedCandidates: Math.max(0, Number(activeJob.queuedCandidates ?? 0) - 1),
+        completedCandidates: Number(activeJob.completedCandidates ?? 0) + 1,
+        creditsCharged: Number(activeJob.creditsCharged ?? 0) + 1,
+        creditsReserved: 0,
+      };
+      return jsonResponse({
+        data: { cancellation: { runId: requestBody.runId, requested: true } },
+      });
+    }
+    if (url.includes('/candidates/') && url.endsWith('/verification') && init?.method === 'POST') {
+      return jsonResponse({
+        data: {
+          verification: {
+            candidateId: 'cand-1',
+            verificationStatus: 'SUPPORTED',
+            links: [],
+            creditsCharged: 2,
+            disabled: false,
+          },
+        },
+      });
+    }
+    if (url.endsWith('/verification') && init?.method === 'POST') {
+      if (bulkResponse) return bulkResponse();
       return jsonResponse({
         data: {
           verification: {
@@ -304,6 +384,8 @@ function respondWith({
             eligibleCount: 2,
             verifiedCount: 2,
             creditsCharged: 4,
+            cancelled: false,
+            remainingCount: 0,
             results: [],
           },
         },
@@ -328,15 +410,31 @@ function respondWith({
       });
     }
     if (url.includes('/results')) {
+      const selectedCandidates =
+        activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
+          ? [CANDIDATE_BUDI]
+          : candidates;
+      const selectedBatch =
+        activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
+          ? { id: 'batch-1', batchNumber: 1 }
+          : {
+              id: activeJob.currentBatchId,
+              batchNumber: activeJob.currentBatchNumber,
+            };
       return jsonResponse({
         data: {
           results: {
             job: JOB_SUMMARY,
+            batch: selectedBatch,
             methodologyNote: SCREENING_METHODOLOGY_NOTE,
-            candidates,
+            candidates:
+              activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
+                ? selectedCandidates
+                : activeCandidates,
           },
         },
-      });
+        },
+      );
     }
     if (url.includes('/reports')) {
       return jsonResponse({ data: { reports: { items: [], page: 1, pageSize: 10, total: 0 } } });
@@ -392,6 +490,50 @@ describe('ScreeningJobPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('selects a previous batch and loads its results without current-batch actions', async () => {
+    const historicalJob = {
+      ...JOB_DETAIL,
+      currentBatchId: 'batch-2',
+      currentBatchNumber: 2,
+      batches: [
+        {
+          id: 'batch-2',
+          batchNumber: 2,
+          state: 'CANCELLED',
+          totalCandidates: 13,
+          completedCandidates: 0,
+          failedCandidates: 13,
+        },
+        {
+          id: 'batch-1',
+          batchNumber: 1,
+          state: 'COMPLETED',
+          totalCandidates: 2,
+          completedCandidates: 2,
+          failedCandidates: 0,
+        },
+      ],
+      totalCandidates: 1,
+    };
+    respondWith({ job: historicalJob, candidates: [CANDIDATE_ANDI] });
+    const user = userEvent.setup();
+    renderJobPage();
+
+    expect(await screen.findByText(/Andi Pratama/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Batch 2.*Dibatalkan/ })).toBeInTheDocument();
+    expect(screen.getByText('13 kandidat · 0 berhasil · 13 gagal')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Batch 1.*Berhasil/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Batalkan batch/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Batch 1.*Berhasil/ }));
+
+    expect(await screen.findByText(/Budi Santoso/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith('/results?batchId=batch-1')),
+    ).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Tambah Batch Baru' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Verifikasi semua' })).not.toBeInTheDocument();
+  });
+
   it('keeps a candidate with an unmet hard requirement visible', async () => {
     respondWith();
     renderJobPage();
@@ -441,9 +583,7 @@ describe('ScreeningJobPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Tambah Batch Baru' }));
 
-    expect(
-      await screen.findByText('Batch 2 siap diisi.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Batch 2 siap diisi.')).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>
@@ -480,9 +620,10 @@ describe('ScreeningJobPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Gagal memuat hasil.');
   });
 
-  it('shows verified link evidence without a per-candidate verification button', async () => {
+  it('shows verified link evidence without a link verification button', async () => {
     const withEvidence = {
       ...CANDIDATE_ANDI,
+      verificationStatus: 'SUPPORTED',
       githubEvidence: [
         {
           quote: 'Repository publik berisi proyek Node.js.',
@@ -495,14 +636,14 @@ describe('ScreeningJobPage', () => {
     };
     respondWith({
       candidates: [withEvidence],
-      estimate: { eligibleCount: 1, totalCredits: 2, available: 10 },
+      estimate: { eligibleCount: 0, totalCredits: 0, available: 10, candidates: [] },
     });
 
     renderJobPage();
 
     expect(await screen.findByText('Bukti dari tautan publik')).toBeInTheDocument();
     expect(screen.getByText(/Repository publik berisi proyek Node\.js\./)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Verifikasi tautan' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Verifikasi Tautan' })).not.toBeInTheDocument();
   });
 
   it('shows the price and the balance before the link check is started', async () => {
@@ -512,7 +653,7 @@ describe('ScreeningJobPage', () => {
     expect(await screen.findByText('Verifikasi tautan: 2 kredit/kandidat')).toBeInTheDocument();
     expect(screen.getByText('Saldo: 10 kredit')).toBeInTheDocument();
     expect(
-      await screen.findByText('2 kandidat belum diverifikasi · total 4 kredit'),
+      await screen.findByText('2 kandidat belum dinilai · total 4 kredit'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Verifikasi semua' })).toBeEnabled();
   });
@@ -549,7 +690,7 @@ describe('ScreeningJobPage', () => {
       renderJobPage();
 
       expect(await screen.findByText(/#1 Andi Pratama/)).toBeInTheDocument();
-      expect(screen.getByText(/menunggu verifikasi/)).toBeInTheDocument();
+      expect(screen.getByText(/menunggu penilaian/)).toBeInTheDocument();
       expect(screen.getByText(/2 CV siap/)).toBeInTheDocument();
       expect(await screen.findByText('Penilaian CV: 1 kredit/CV')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Ekspor CSV' })).toBeDisabled();
@@ -636,7 +777,7 @@ describe('ScreeningJobPage', () => {
     await user.click(screen.getByRole('button', { name: 'Verifikasi semua' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('2 kandidat belum diverifikasi');
+    expect(dialog).toHaveTextContent('2 kandidat belum dinilai');
     expect(dialog).toHaveTextContent('Biaya: 2 kredit/kandidat');
     expect(dialog).toHaveTextContent('Total: 4 kredit');
     expect(dialog).toHaveTextContent(
@@ -661,6 +802,199 @@ describe('ScreeningJobPage', () => {
         String(url).includes('/api/credits/wallet'),
       ).length;
       expect(walletCallsAfter).toBeGreaterThan(walletCallsBefore);
+    });
+  });
+
+  it('checks one candidate link and removes its link action after success', async () => {
+    const user = userEvent.setup();
+    respondWith();
+    renderJobPage();
+
+    const actions = await screen.findAllByRole('button', { name: 'Verifikasi Tautan' });
+    expect(actions).toHaveLength(2);
+    const firstAction = actions[0];
+    expect(firstAction).toBeDefined();
+    if (!firstAction) throw new Error('Expected a per-CV verification action');
+    await user.click(firstAction);
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Verifikasi Tautan' })).toHaveLength(1);
+    });
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).includes('/candidates/cand-1/verification') && init?.method === 'POST',
+      ),
+    ).toBe(true);
+  });
+
+  it('shows a per-row action for each completed unchecked CV and disables ineligible rows', async () => {
+    respondWith({
+      estimate: {
+        eligibleCount: 1,
+        totalCredits: 2,
+        candidates: [{ candidateId: 'cand-1', candidateName: 'Andi Pratama' }],
+      },
+    });
+    renderJobPage();
+
+    const actions = await screen.findAllByRole('button', { name: 'Verifikasi Tautan' });
+    expect(actions).toHaveLength(2);
+    expect(actions[0]).toBeEnabled();
+    expect(actions[1]).toBeDisabled();
+  });
+
+  it('shows the scoring action for a queued CV and sends its candidate id', async () => {
+    const user = userEvent.setup();
+    const waitingJob = {
+      ...JOB_DETAIL,
+      state: 'CREATED',
+      completedCandidates: 0,
+      queuedCandidates: 1,
+      creditsCharged: 0,
+      startedAt: null,
+      completedAt: null,
+    };
+    const waitingCandidate = {
+      ...CANDIDATE_ANDI,
+      processingStatus: 'QUEUED',
+      score: null,
+      eligibilityStatus: null,
+      criteriaResults: [],
+    };
+    respondWith({ job: waitingJob, candidates: [waitingCandidate] });
+    renderJobPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Verifikasi CV' }));
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
+        ),
+      ).toBe(true);
+    });
+    const startCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
+    );
+    expect(startCall).toBeDefined();
+    const body = JSON.parse(String(startCall?.[1]?.body)) as {
+      runId: string;
+      candidateId: string;
+    };
+    expect(body.runId).toBeTruthy();
+    expect(body.candidateId).toBe('cand-1');
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Verifikasi CV' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('offers graceful cancellation while the sequential scoring queue is running', async () => {
+    const user = userEvent.setup();
+    const waitingJob = {
+      ...JOB_DETAIL,
+      state: 'CREATED',
+      completedCandidates: 0,
+      queuedCandidates: 2,
+      creditsCharged: 0,
+      startedAt: null,
+      completedAt: null,
+    };
+    respondWith({
+      job: waitingJob,
+      candidates: [
+        {
+          ...CANDIDATE_ANDI,
+          processingStatus: 'QUEUED',
+          score: null,
+          eligibilityStatus: null,
+          criteriaResults: [],
+        },
+      ],
+    });
+    renderJobPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Verifikasi semua' }));
+    await user.click(await screen.findByRole('button', { name: 'Lanjutkan' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Batalkan Proses Nilai' }));
+    expect(
+      await screen.findByText(
+        'Pembatalan diminta. Menunggu CV aktif selesai dinilai…',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/jobs/job-1/start/cancel') && init?.method === 'POST',
+      ),
+    ).toBe(true);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'Berhasil dinilai: 1 dari 2 CV.',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent('Belum diproses: 1 CV.');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Saldo dikembalikan: 1 kredit.');
+    expect(screen.queryByText(/Pengembalian untuk .* CV tersisa/)).not.toBeInTheDocument();
+  });
+
+  it('disables bulk re-entry while running and requests graceful cancellation', async () => {
+    const user = userEvent.setup();
+    let finishBulk: (response: ReturnType<typeof jsonResponse>) => void = () => {};
+    const pendingBulk = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+      finishBulk = resolve;
+    });
+    respondWith({ bulkResponse: () => pendingBulk });
+    renderJobPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Verifikasi semua' }));
+    await user.click(await screen.findByRole('button', { name: 'Lanjutkan' }));
+
+    expect(await screen.findByRole('button', { name: 'Sedang Proses Menilai…' })).toBeDisabled();
+    for (const action of screen.getAllByRole('button', { name: 'Verifikasi Tautan' })) {
+      expect(action).toBeDisabled();
+    }
+    await user.click(await screen.findByRole('button', { name: 'Batalkan Proses Nilai' }));
+    expect(
+      await screen.findByText(
+        'Pembatalan diminta. CV yang sedang diproses akan dituntaskan terlebih dahulu.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Menyelesaikan CV Aktif…' }),
+    ).toBeDisabled();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) => String(url).endsWith('/verification/cancel') && init?.method === 'POST',
+      ),
+    ).toBe(true);
+
+    finishBulk(
+      jsonResponse({
+        data: {
+          verification: {
+            jobId: 'job-1',
+            feature: 'EVIDENCE_VERIFICATION',
+            unitCredits: 2,
+            eligibleCount: 2,
+            verifiedCount: 1,
+            creditsCharged: 2,
+            cancelled: true,
+            remainingCount: 1,
+            results: [],
+          },
+        },
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        /Proses dihentikan: 1 dari 2 CV selesai\. 1 CV belum dinilai; kredit untuk sisa antrean dikembalikan otomatis/,
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Verifikasi semua' })).toBeEnabled();
     });
   });
 

@@ -4,14 +4,19 @@ import {
   paginationQuerySchema,
   recruiterPreferencesSchema,
   screeningCandidateParamSchema,
+  screeningCandidateQuerySchema,
+  screeningBatchSelectionQuerySchema,
   screeningReportRequestSchema,
   screeningJobIdParamSchema,
-  screeningJobStateUpdateSchema,
+  bulkVerificationRequestSchema,
+  screeningStartRequestSchema,
 } from '@aseb/shared';
 
 import {
   createJob,
   createScreeningBatch,
+  cancelBulkVerification,
+  cancelScreeningRun,
   exportScreeningReport,
   getJob,
   getPreferences,
@@ -27,7 +32,6 @@ import {
   uploadCandidates,
   verifyCandidateEvidence,
   verifyCandidates,
-  updateJobState,
 } from '../controllers/screening.controller.js';
 import { requireAuth } from '../middleware/auth.js';
 import { uploadBatch } from '../middleware/upload.js';
@@ -74,12 +78,6 @@ screeningRouter.post(
   validate({ params: screeningJobIdParamSchema }),
   createScreeningBatch,
 );
-screeningRouter.patch(
-  '/jobs/:jobId',
-  requireAuth(),
-  validate({ params: screeningJobIdParamSchema, body: screeningJobStateUpdateSchema }),
-  updateJobState,
-);
 screeningRouter.get(
   '/jobs/:jobId/progress',
   requireAuth(),
@@ -102,7 +100,7 @@ screeningRouter.post(
 screeningRouter.get(
   '/jobs/:jobId/candidates',
   requireAuth(),
-  validate({ params: screeningJobIdParamSchema, query: paginationQuerySchema }),
+  validate({ params: screeningJobIdParamSchema, query: screeningCandidateQuerySchema }),
   listCandidates,
 );
 
@@ -110,15 +108,21 @@ screeningRouter.get(
 screeningRouter.post(
   '/jobs/:jobId/start',
   requireAuth(),
-  validate({ params: screeningJobIdParamSchema }),
+  validate({ params: screeningJobIdParamSchema, body: screeningStartRequestSchema }),
   startJob,
+);
+screeningRouter.post(
+  '/jobs/:jobId/start/cancel',
+  requireAuth(),
+  validate({ params: screeningJobIdParamSchema, body: bulkVerificationRequestSchema }),
+  cancelScreeningRun,
 );
 
 /** Results and reports. Rendering a report is a snapshot, not a re-scoring. */
 screeningRouter.get(
   '/jobs/:jobId/results',
   requireAuth(),
-  validate({ params: screeningJobIdParamSchema }),
+  validate({ params: screeningJobIdParamSchema, query: screeningBatchSelectionQuerySchema }),
   getScreeningResults,
 );
 screeningRouter.post(
@@ -158,6 +162,12 @@ screeningRouter.get(
 screeningRouter.post(
   '/jobs/:jobId/verification',
   requireAuth(),
-  validate({ params: screeningJobIdParamSchema }),
+  validate({ params: screeningJobIdParamSchema, body: bulkVerificationRequestSchema }),
   verifyCandidates,
+);
+screeningRouter.post(
+  '/jobs/:jobId/verification/cancel',
+  requireAuth(),
+  validate({ params: screeningJobIdParamSchema, body: bulkVerificationRequestSchema }),
+  cancelBulkVerification,
 );

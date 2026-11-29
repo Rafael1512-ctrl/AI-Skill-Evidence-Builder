@@ -17,7 +17,7 @@ import {
   DEFAULT_REQUIREMENT_WEIGHT,
 } from '../constants/scoring.js';
 import { LIMITS } from '../constants/limits.js';
-import { errorCodeSchema, shortTextSchema } from './common.js';
+import { errorCodeSchema, paginationQuerySchema, shortTextSchema } from './common.js';
 
 /* -------------------------------------------------------------------------- */
 /* Requirements                                                                */
@@ -206,9 +206,29 @@ export type CreateScreeningJobInput = z.infer<typeof createScreeningJobSchema>;
  */
 export type CreateScreeningJobRequest = z.input<typeof createScreeningJobSchema>;
 
-export const screeningJobStateUpdateSchema = z.object({
-  state: z.enum(['CANCELLED']),
+export const screeningBatchIdentitySchema = z.object({
+  id: shortTextSchema,
+  batchNumber: z.number().int().min(1),
 });
+
+export const screeningBatchOptionSchema = screeningBatchIdentitySchema.extend({
+  state: z.enum(SCREENING_JOB_STATES),
+  totalCandidates: z.number().int().min(0),
+  completedCandidates: z.number().int().min(0),
+  failedCandidates: z.number().int().min(0),
+});
+
+export const screeningBatchSelectionQuerySchema = z.object({
+  batchId: shortTextSchema.optional(),
+});
+
+export type ScreeningBatchSelectionQuery = z.infer<typeof screeningBatchSelectionQuerySchema>;
+
+export const screeningCandidateQuerySchema = paginationQuerySchema.extend({
+  batchId: shortTextSchema.optional(),
+});
+
+export type ScreeningCandidateQuery = z.infer<typeof screeningCandidateQuerySchema>;
 
 export const screeningJobSummarySchema = z.object({
   id: z.string(),
@@ -250,6 +270,7 @@ export type ScreeningProgress = z.infer<typeof screeningProgressSchema>;
 
 export const screeningResultPayloadSchema = z.object({
   job: screeningJobSummarySchema,
+  batch: screeningBatchIdentitySchema,
   methodologyNote: z.string(),
   candidates: z.array(candidateResultSchema),
 });
@@ -482,6 +503,28 @@ export type ScreeningVerificationEstimateResponse = z.infer<
   typeof screeningVerificationEstimateResponseSchema
 >;
 
+export const verificationRunIdSchema = z.string().trim().min(1).max(100);
+
+export const screeningStartRequestSchema = z.object({
+  runId: verificationRunIdSchema.optional(),
+  candidateId: shortTextSchema.optional(),
+}).default({});
+
+export type ScreeningStartRequest = z.infer<typeof screeningStartRequestSchema>;
+
+export const bulkVerificationRequestSchema = z.object({
+  runId: verificationRunIdSchema,
+});
+
+export type BulkVerificationRequest = z.infer<typeof bulkVerificationRequestSchema>;
+
+export const bulkVerificationCancellationResponseSchema = z.object({
+  cancellation: z.object({
+    runId: verificationRunIdSchema,
+    requested: z.boolean(),
+  }),
+});
+
 /**
  * The outcome of one bulk verification.
  *
@@ -497,6 +540,8 @@ export const bulkVerificationResultSchema = z.object({
   /** Candidates whose page was actually fetched and summarised - the billable ones. */
   verifiedCount: z.number().int().min(0),
   creditsCharged: z.number().int().min(0),
+  cancelled: z.boolean().default(false),
+  remainingCount: z.number().int().min(0).default(0),
   results: z.array(candidateVerificationResultSchema).default([]),
 });
 
@@ -608,6 +653,7 @@ export type ScreeningRequirement = z.infer<typeof screeningRequirementSchema>;
  * preference, requirement, scoring configuration and runtime prompt.
  */
 export const screeningJobDetailSchema = screeningJobSummarySchema.extend({
+  batches: z.array(screeningBatchOptionSchema).min(1),
   description: z.string(),
   screeningNotes: z.string().nullable(),
   requirementVersion: z.number().int().min(1),

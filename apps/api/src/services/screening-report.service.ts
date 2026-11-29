@@ -148,15 +148,15 @@ export class ScreeningReportService {
     };
   }
 
-  private async buildResults(userId: string, jobId: string): Promise<ScreeningResultPayload> {
-    const job = await this.requireJob(jobId, userId);
-    const currentBatch = job.batches[0];
-    if (!currentBatch) {
-      throw AppError.internal(new Error(`Screening job ${jobId} has no current batch`));
-    }
+  private async buildResults(
+    userId: string,
+    jobId: string,
+    batchId?: string,
+  ): Promise<ScreeningResultPayload> {
+    const { job, batch } = await this.jobs.getJobBatch(userId, jobId, batchId);
     const { candidates, criteria, evidence } = await this.repository.findResultsForJob(
       jobId,
-      currentBatch.id,
+      batch.id,
     );
 
     const criteriaByCandidate = new Map<string, CriterionRow[]>();
@@ -183,6 +183,7 @@ export class ScreeningReportService {
 
     return {
       job: summary,
+      batch: { id: batch.id, batchNumber: batch.batchNumber },
       methodologyNote: SCREENING_METHODOLOGY_NOTE,
       candidates: ranked.map((candidate) =>
         this.toCandidateResult(
@@ -195,8 +196,12 @@ export class ScreeningReportService {
     };
   }
 
-  async getResults(userId: string, jobId: string): Promise<ScreeningResultPayload> {
-    return this.buildResults(userId, jobId);
+  async getResults(
+    userId: string,
+    jobId: string,
+    batchId?: string,
+  ): Promise<ScreeningResultPayload> {
+    return this.buildResults(userId, jobId, batchId);
   }
 
   async listReports(input: {
@@ -304,10 +309,7 @@ export class ScreeningReportService {
   }
 
   /** Owner-scoped: another recruiter's job is indistinguishable from a missing one. */
-  private async requireJob(
-    jobId: string,
-    userId: string,
-  ): Promise<ScreeningJobWithRequirements> {
+  private async requireJob(jobId: string, userId: string): Promise<ScreeningJobWithRequirements> {
     const job = await this.repository.findJobById(jobId);
     if (!job || job.userId !== userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');

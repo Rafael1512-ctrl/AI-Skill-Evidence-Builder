@@ -7,6 +7,7 @@ import { LIMITS, screeningBatchUploadResultSchema } from '@aseb/shared';
 import { setScreeningQueue } from '../src/queues/index.js';
 import type { ScreeningQueue } from '../src/queues/types.js';
 import { creditService } from '../src/services/credit.service.js';
+import { pricingService } from '../src/services/pricing.service.js';
 import { resetRateLimits } from '../src/middleware/rate-limit.js';
 import { bearer, signUpDevUser, type DevSession } from './helpers/auth.js';
 import { stopTestDatabase, useTestDatabase } from './helpers/db.js';
@@ -39,7 +40,14 @@ describe('screening batch upload API', () => {
   let ctx: Awaited<ReturnType<typeof useTestDatabase>>;
   let app: Express;
   let session: DevSession;
-  let enqueued: Array<{ jobId: string; candidateIds: readonly string[] }>;
+  let enqueued: Array<{
+    jobId: string;
+    candidateIds: readonly string[];
+    runId?: string;
+    reservationId?: string;
+    continueQueue?: boolean;
+    baselineCompletedCount?: number;
+  }>;
   let brokerDown: boolean;
 
   /** Records what reaches the queue, so a test can prove that upload alone queues nothing. */
@@ -239,7 +247,7 @@ describe('screening batch upload API', () => {
   /* Starting a batch                                                    */
   /* ------------------------------------------------------------------ */
 
-  it('holds credits and queues every candidate when the recruiter starts', async () => {
+  it('holds credits for the queued CVs and schedules the first candidate', async () => {
     const jobId = await createJob();
     await grantCredits(10);
     await upload(jobId, [
@@ -255,9 +263,13 @@ describe('screening batch upload API', () => {
 
     const rows = await ctx.prisma.screeningCandidate.findMany({ where: { jobId } });
     expect(enqueued).toHaveLength(1);
-    expect([...(enqueued[0]?.candidateIds ?? [])].sort()).toEqual(
-      rows.map((row) => row.id).sort(),
-    );
+    expect(enqueued[0]?.candidateIds).toEqual([rows[0]?.id]);
+    expect(enqueued[0]).toMatchObject({
+      runId: expect.any(String),
+      reservationId: expect.any(String),
+      continueQueue: true,
+      baselineCompletedCount: 0,
+    });
 
     const reservation = await ctx.prisma.creditReservation.findFirst();
     expect(reservation).toMatchObject({
@@ -267,6 +279,36 @@ describe('screening batch upload API', () => {
       referenceId: jobId,
       reservedCredits: response.body.data.job.creditsReserved,
     });
+  });
+
+  it('starts only the selected queued candidate and reserves one CV of credit', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+    await upload(jobId, [
+      { buffer: buildTextPdf(CV_LINES), name: 'andi.pdf' },
+      { buffer: buildTextPdf(CV_LINES), name: 'budi.pdf' },
+    ]);
+    const rows = await ctx.prisma.screeningCandidate.findMany({
+      where: { jobId },
+      orderBy: { fileName: 'asc' },
+    });
+    const selected = rows[1];
+    if (!selected) throw new Error('Expected uploaded candidates');
+
+    const response = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start`)
+      .set(bearer(session))
+      .send({ runId: 'single-candidate-run', candidateId: selected.id });
+
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    expect(response.body.data.job.creditsReserved).toBeGreaterThan(0);
+    expect(enqueued[0]).toMatchObject({
+      candidateIds: [selected.id],
+      runId: 'single-candidate-run',
+      continueQueue: false,
+    });
+    const reservation = await ctx.prisma.creditReservation.findFirstOrThrow();
+    expect(reservation.reservedCredits).toBe(await pricingService.resolve('HRD_SCREEN_PER_CV'));
   });
 
   it('holds credits only once when a batch is started twice', async () => {

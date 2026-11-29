@@ -204,8 +204,9 @@ describe('screening results and reports API', () => {
     await startScreeningWorker();
   }
 
-  function getResults(jobId: string, target: DevSession = session) {
-    return request(app).get(`/api/screening/jobs/${jobId}/results`).set(bearer(target));
+  function getResults(jobId: string, target: DevSession = session, batchId?: string) {
+    const query = batchId ? `?batchId=${encodeURIComponent(batchId)}` : '';
+    return request(app).get(`/api/screening/jobs/${jobId}/results${query}`).set(bearer(target));
   }
 
   function exportReport(jobId: string, format: string, target: DevSession = session) {
@@ -274,6 +275,140 @@ describe('screening results and reports API', () => {
     expect(second.fileName).toBe('budi.pdf');
     expect(second.verificationStatus).toBe('NOT_CHECKED');
     expect(second.scoringConfigurationVersion).toBe(SCORING_ENGINE_VERSION);
+  });
+
+  it('returns details for the selected batch and rejects a batch outside the session', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+    await processWith([{ fileName: 'batch-satu.pdf', leadership: 'FOUND' }]);
+    await upload(jobId, ['batch-satu.pdf']);
+    await queue.waitForIdle();
+
+    const firstBatch = await ctx.prisma.screeningBatch.findFirst({
+      where: { jobId, batchNumber: 1 },
+    });
+    expect(firstBatch).not.toBeNull();
+
+    const nextBatch = await request(app)
+      .post(`/api/screening/jobs/${jobId}/batches`)
+      .set(bearer(session));
+    expect(nextBatch.status, JSON.stringify(nextBatch.body)).toBe(201);
+    const secondBatchId = nextBatch.body.data.job.currentBatchId as string;
+    expect(nextBatch.body.data.job.batches[0]).toMatchObject({
+      id: secondBatchId,
+      batchNumber: 2,
+      state: 'CREATED',
+      totalCandidates: 0,
+      completedCandidates: 0,
+      failedCandidates: 0,
+    });
+
+    await processWith([{ fileName: 'batch-dua.pdf', leadership: 'NOT_FOUND' }]);
+    await upload(jobId, ['batch-dua.pdf']);
+    await queue.waitForIdle();
+
+    const firstResults = await getResults(jobId, session, firstBatch?.id);
+    expect(firstResults.status, JSON.stringify(firstResults.body)).toBe(200);
+    expect(screeningResultPayloadSchema.safeParse(firstResults.body.data.results).success).toBe(
+      true,
+    );
+    expect(firstResults.body.data.results.batch).toEqual({
+      id: firstBatch?.id,
+      batchNumber: 1,
+    });
+    expect(
+      firstResults.body.data.results.candidates.map(
+        (candidate: { fileName: string }) => candidate.fileName,
+      ),
+    ).toEqual(['batch-satu.pdf']);
+    const firstBatchCandidates = await request(app)
+      .get(`/api/screening/jobs/${jobId}/candidates?batchId=${firstBatch?.id}`)
+      .set(bearer(session));
+    expect(firstBatchCandidates.status, JSON.stringify(firstBatchCandidates.body)).toBe(200);
+    expect(
+      firstBatchCandidates.body.data.candidates.items.map(
+        (candidate: { fileName: string }) => candidate.fileName,
+      ),
+    ).toEqual(['batch-satu.pdf']);
+
+    const secondResults = await getResults(jobId);
+    expect(secondResults.status, JSON.stringify(secondResults.body)).toBe(200);
+    expect(secondResults.body.data.results.job.currentBatchId).toBe(secondBatchId);
+    expect(secondResults.body.data.results.candidates[0].fileName).toBe('batch-dua.pdf');
+
+    const invalidBatch = await getResults(jobId, session, 'not-a-batch-for-this-session');
+    expect(invalidBatch.status).toBe(404);
+
+    const detail = await request(app).get(`/api/screening/jobs/${jobId}`).set(bearer(session));
+    expect(detail.body.data.job.batches).toEqual([
+      {
+        id: secondBatchId,
+        batchNumber: 2,
+        state: 'COMPLETED',
+        totalCandidates: 1,
+        completedCandidates: 1,
+        failedCandidates: 0,
+      },
+      {
+        id: firstBatch?.id,
+        batchNumber: 1,
+        state: 'COMPLETED',
+        totalCandidates: 1,
+        completedCandidates: 1,
+        failedCandidates: 0,
+      },
+    ]);
+  });
+
+  it('keeps legacy cancelled batch state visible after a later batch is created', async () => {
+    const jobId = await createJob();
+    const uploaded = await request(app)
+      .post(`/api/screening/jobs/${jobId}/candidates`)
+      .set(bearer(session))
+      .attach('files', buildTextPdf(CV_LINES), 'batch-dibatalkan.pdf');
+    expect(uploaded.status, JSON.stringify(uploaded.body)).toBe(201);
+
+    const candidate = await ctx.prisma.screeningCandidate.findFirst({ where: { jobId } });
+    expect(candidate).not.toBeNull();
+    if (!candidate) throw new Error('Expected the uploaded candidate to exist.');
+    await ctx.prisma.screeningCandidate.update({
+      where: { id: candidate.id },
+      data: { state: 'FAILED', failureReason: 'Sesi screening dibatalkan.' },
+    });
+    await ctx.prisma.screeningJob.update({
+      where: { id: jobId },
+      data: {
+        state: 'CANCELLED',
+        failedCandidates: 1,
+        cancelledAt: new Date(),
+        completedAt: new Date(),
+      },
+    });
+
+    const nextBatch = await request(app)
+      .post(`/api/screening/jobs/${jobId}/batches`)
+      .set(bearer(session));
+    expect(nextBatch.status, JSON.stringify(nextBatch.body)).toBe(201);
+
+    const detail = await request(app).get(`/api/screening/jobs/${jobId}`).set(bearer(session));
+    expect(detail.body.data.job.batches).toEqual([
+      {
+        id: nextBatch.body.data.job.currentBatchId,
+        batchNumber: 2,
+        state: 'CREATED',
+        totalCandidates: 0,
+        completedCandidates: 0,
+        failedCandidates: 0,
+      },
+      {
+        id: candidate.batchId,
+        batchNumber: 1,
+        state: 'CANCELLED',
+        totalCandidates: 1,
+        completedCandidates: 0,
+        failedCandidates: 1,
+      },
+    ]);
   });
 
   it('marks an unmet hard requirement REQUIREMENT_NOT_MET and still returns the candidate', async () => {

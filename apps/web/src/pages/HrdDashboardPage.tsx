@@ -177,7 +177,10 @@ export function HrdDashboardPage() {
                     <tr key={job.id}>
                       <td className="px-5 py-4 font-medium">{job.title}</td>
                       <td className="px-5 py-4">
-                        <ScreeningStateBadge state={job.state} />
+                        <ScreeningStateBadge
+                          state={job.state}
+                          batchNumber={job.currentBatchNumber}
+                        />
                       </td>
                       <td className="px-5 py-4 text-[var(--color-content-muted)]">
                         {job.completedCandidates}/{job.totalCandidates} selesai

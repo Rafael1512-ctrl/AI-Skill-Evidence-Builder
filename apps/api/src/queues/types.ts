@@ -10,6 +10,14 @@
 export interface ScreeningCandidateJobData {
   candidateId: string;
   jobId: string;
+  /** Identifies one sequential run and prevents stale deliveries from affecting a later run. */
+  runId?: string;
+  /** The credit hold for this run. */
+  reservationId?: string;
+  /** Whether another queued candidate should be scheduled after this one finishes. */
+  continueQueue?: boolean;
+  /** Number of candidates already completed when this run reserved credits. */
+  baselineCompletedCount?: number;
   /** 1-based attempt number for this delivery. */
   attempt: number;
   /** True on the last allowed attempt: the handler must stop asking for a retry. */
@@ -25,7 +33,14 @@ export interface ScreeningQueue {
   readonly driver: QueueDriverName;
 
   /** Adds one job per candidate. Re-enqueueing a finished candidate is a no-op handler-side. */
-  enqueueCandidates(input: { jobId: string; candidateIds: readonly string[] }): Promise<void>;
+  enqueueCandidates(input: {
+    jobId: string;
+    candidateIds: readonly string[];
+    runId?: string;
+    reservationId?: string;
+    continueQueue?: boolean;
+    baselineCompletedCount?: number;
+  }): Promise<void>;
 
   /** Attaches the handler. A queue without a handler only accumulates jobs. */
   start(handler: ScreeningJobHandler): Promise<void>;

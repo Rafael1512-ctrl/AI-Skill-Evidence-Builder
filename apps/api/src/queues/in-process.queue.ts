@@ -23,6 +23,7 @@ export class InProcessScreeningQueue implements ScreeningQueue {
 
   private handler: ScreeningJobHandler | null = null;
   private pending: ScreeningCandidateJobData[] = [];
+  private scheduledKeys = new Set<string>();
   private retryTimers = new Set<NodeJS.Timeout>();
   private active = 0;
   private stopped = false;
@@ -33,9 +34,17 @@ export class InProcessScreeningQueue implements ScreeningQueue {
   async enqueueCandidates(input: {
     jobId: string;
     candidateIds: readonly string[];
+    runId?: string;
+    reservationId?: string;
+    continueQueue?: boolean;
+    baselineCompletedCount?: number;
   }): Promise<void> {
     for (const candidateId of input.candidateIds) {
-      this.pending.push(this.newJobData(input.jobId, candidateId, 1));
+      const task = this.newJobData(input, candidateId, 1);
+      const key = this.jobKey(task);
+      if (this.scheduledKeys.has(key)) continue;
+      this.scheduledKeys.add(key);
+      this.pending.push(task);
     }
     this.pump();
   }
@@ -51,6 +60,7 @@ export class InProcessScreeningQueue implements ScreeningQueue {
     for (const timer of this.retryTimers) clearTimeout(timer);
     this.retryTimers.clear();
     this.pending = [];
+    this.scheduledKeys.clear();
     this.settleIfIdle();
   }
 
@@ -62,16 +72,32 @@ export class InProcessScreeningQueue implements ScreeningQueue {
   }
 
   private newJobData(
-    jobId: string,
+    input: {
+      jobId: string;
+      runId?: string;
+      reservationId?: string;
+      continueQueue?: boolean;
+      baselineCompletedCount?: number;
+    },
     candidateId: string,
     attempt: number,
   ): ScreeningCandidateJobData {
     return {
-      jobId,
+      jobId: input.jobId,
       candidateId,
+      ...(input.runId ? { runId: input.runId } : {}),
+      ...(input.reservationId ? { reservationId: input.reservationId } : {}),
+      ...(input.continueQueue !== undefined ? { continueQueue: input.continueQueue } : {}),
+      ...(input.baselineCompletedCount !== undefined
+        ? { baselineCompletedCount: input.baselineCompletedCount }
+        : {}),
       attempt,
       isFinalAttempt: attempt >= this.options.attempts,
     };
+  }
+
+  private jobKey(task: ScreeningCandidateJobData): string {
+    return `${task.reservationId ?? task.jobId}:${task.candidateId}`;
   }
 
   private isIdle(): boolean {
@@ -102,12 +128,14 @@ export class InProcessScreeningQueue implements ScreeningQueue {
   }
 
   private async run(handler: ScreeningJobHandler, task: ScreeningCandidateJobData): Promise<void> {
+    let retryScheduled = false;
     try {
       await handler(task);
     } catch (error) {
       // The handler only throws when it wants a retry, so a non-final attempt is scheduled
       // again; the final attempt has already recorded its own failure.
       if (task.attempt < this.options.attempts) {
+        retryScheduled = true;
         this.scheduleRetry(task);
       } else {
         logger.error(
@@ -116,6 +144,7 @@ export class InProcessScreeningQueue implements ScreeningQueue {
         );
       }
     } finally {
+      if (!retryScheduled) this.scheduledKeys.delete(this.jobKey(task));
       this.active -= 1;
       this.pump();
     }
@@ -125,7 +154,9 @@ export class InProcessScreeningQueue implements ScreeningQueue {
     const delay = this.options.backoffMs * 2 ** (task.attempt - 1);
     const timer = setTimeout(() => {
       this.retryTimers.delete(timer);
-      this.pending.push(this.newJobData(task.jobId, task.candidateId, task.attempt + 1));
+      this.pending.push(
+        this.newJobData(task, task.candidateId, task.attempt + 1),
+      );
       this.pump();
     }, delay);
 

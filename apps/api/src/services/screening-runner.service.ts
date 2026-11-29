@@ -1,4 +1,5 @@
 import type { ScreeningCandidateJobData } from '../queues/types.js';
+import { getScreeningQueue } from '../queues/index.js';
 import type { ScreeningCandidate } from '../generated/prisma/client.js';
 import { ScreeningRepository } from '../repositories/screening.repository.js';
 import { logger } from '../utils/logger.js';
@@ -12,6 +13,22 @@ import { scoringService, type ScoringService } from './scoring/scoring.service.j
 
 /** Terminal job states, mirroring `screeningService`. */
 const TERMINAL_JOB_STATES = ['COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED', 'CANCELLED'] as const;
+
+type ScreeningRunJobData = ScreeningCandidateJobData & {
+  runId: string;
+  reservationId: string;
+  continueQueue: boolean;
+  baselineCompletedCount: number;
+};
+
+function isScreeningRunJobData(data: ScreeningCandidateJobData): data is ScreeningRunJobData {
+  return (
+    data.runId !== undefined &&
+    data.reservationId !== undefined &&
+    data.continueQueue !== undefined &&
+    data.baselineCompletedCount !== undefined
+  );
+}
 
 export const CANCELLED_CANDIDATE_REASON =
   'Sesi screening dibatalkan sebelum kandidat ini diproses.';
@@ -95,6 +112,11 @@ export class ScreeningRunnerService {
    * never double-charge or overwrite a result.
    */
   async processCandidate(data: ScreeningCandidateJobData): Promise<void> {
+    if (isScreeningRunJobData(data)) {
+      await this.processRunCandidate(data);
+      return;
+    }
+
     const candidate = await this.repository.findCandidateWithJob(data.candidateId);
     if (!candidate) {
       logger.warn({ candidateId: data.candidateId }, 'Screening candidate no longer exists');
@@ -180,6 +202,206 @@ export class ScreeningRunnerService {
     await this.finalizeIfComplete(candidate.jobId, candidate.batchId);
   }
 
+  private async processRunCandidate(data: ScreeningRunJobData): Promise<void> {
+    const candidate = await this.repository.findCandidateWithJob(data.candidateId);
+    if (!candidate) {
+      logger.warn({ candidateId: data.candidateId }, 'Screening candidate no longer exists');
+      return;
+    }
+    if (
+      candidate.job.reservationId !== data.reservationId ||
+      !['QUEUED', 'PROCESSING'].includes(candidate.job.state)
+    ) {
+      return;
+    }
+
+    if (candidate.state === 'COMPLETED' || candidate.state === 'FAILED') {
+      await this.finishRun(data, candidate.batchId);
+      return;
+    }
+
+    const claimed = await this.repository.claimCandidateForRun({
+      jobId: data.jobId,
+      batchId: candidate.batchId,
+      candidateId: candidate.id,
+      runId: data.runId,
+      reservationId: data.reservationId,
+      startedAt: new Date(),
+    });
+    if (!claimed) {
+      const current = await this.repository.findCandidateWithJob(data.candidateId);
+      if (
+        current?.job.reservationId === data.reservationId &&
+        (current.job.cancelledAt !== null ||
+          current.state === 'COMPLETED' ||
+          current.state === 'FAILED')
+      ) {
+        await this.finishRun(data, candidate.batchId);
+      }
+      return;
+    }
+
+    const processor = this.processor();
+    try {
+      const result = await processor.process({
+        candidate: { ...candidate, state: 'PROCESSING' },
+        job: candidate.job,
+      });
+
+      await this.scoring.scoreAndStore({
+        job: candidate.job,
+        candidate,
+        envelope: result.analysis ?? null,
+      });
+
+      await this.repository.markCandidateFinished({
+        candidateId: candidate.id,
+        state: 'COMPLETED',
+        failureReason: null,
+        completedAt: new Date(),
+        analysisJson: result.analysis ?? null,
+        ...(result.candidateName !== undefined ? { candidateName: result.candidateName } : {}),
+        summary: result.summary ?? null,
+      });
+      await this.repository.recordJobEvent({
+        jobId: candidate.jobId,
+        type: 'CANDIDATE_COMPLETED',
+        message: `Kandidat "${candidate.candidateName}" selesai diproses.`,
+        payload: { candidateId: candidate.id, processor: processor.name, runId: data.runId },
+      });
+    } catch (error) {
+      const reason = ScreeningRunnerService.reason(error);
+
+      if (!data.isFinalAttempt) {
+        await this.repository.markCandidateQueuedForRetry({
+          candidateId: candidate.id,
+          failureReason: reason,
+        });
+        await this.repository.recordJobEvent({
+          jobId: candidate.jobId,
+          type: 'CANDIDATE_RETRIED',
+          message: `Percobaan ${data.attempt} untuk "${candidate.candidateName}" gagal; akan dicoba lagi.`,
+          payload: { candidateId: candidate.id, attempt: data.attempt, reason, runId: data.runId },
+        });
+        throw error;
+      }
+
+      logger.error(
+        { err: error, candidateId: candidate.id, attempt: data.attempt },
+        'Screening candidate failed permanently',
+      );
+      await this.failCandidate(candidate, reason);
+    }
+
+    await this.finishRun(data, candidate.batchId);
+  }
+
+  private async finishRun(
+    data: ScreeningRunJobData,
+    batchId: string,
+  ): Promise<void> {
+    const job = await this.repository.findJobById(data.jobId);
+    if (
+      !job ||
+      job.reservationId !== data.reservationId ||
+      !['QUEUED', 'PROCESSING'].includes(job.state) ||
+      job.batches[0]?.id !== batchId
+    ) {
+      return;
+    }
+
+    const countsByState = await this.repository.countCandidatesByBatchState([batchId]);
+    const raw = countsByState.get(batchId) ?? {};
+    const counts: CandidateCounts = {
+      queued: raw.QUEUED ?? 0,
+      processing: raw.PROCESSING ?? 0,
+      completed: raw.COMPLETED ?? 0,
+      failed: raw.FAILED ?? 0,
+    };
+    if (counts.processing > 0) return;
+
+    const completedThisRun = Math.max(0, counts.completed - data.baselineCompletedCount);
+    const shouldStop = job.cancelledAt !== null || !data.continueQueue;
+
+    if (counts.queued > 0 && shouldStop) {
+      const settled = await this.credits.settle({
+        reservationId: data.reservationId,
+        quantity: completedThisRun,
+        description: `Screening ${completedThisRun} CV`,
+      });
+      await this.repository.resetIncompleteRun({
+        jobId: data.jobId,
+        reservationId: data.reservationId,
+        runId: data.runId,
+        creditsCharged: settled.charged,
+        cancellationRequested: job.cancelledAt !== null,
+        progress: { ...counts, outstanding: counts.queued },
+      });
+      return;
+    }
+
+    if (counts.queued > 0) {
+      const [nextCandidateId] = await this.repository.listQueuedCandidateIds(data.jobId, batchId);
+      if (nextCandidateId) {
+        try {
+          await getScreeningQueue().enqueueCandidates({
+            jobId: data.jobId,
+            candidateIds: [nextCandidateId],
+            runId: data.runId,
+            reservationId: data.reservationId,
+            continueQueue: true,
+            baselineCompletedCount: data.baselineCompletedCount,
+          });
+        } catch (error) {
+          logger.error(
+            { err: error, jobId: data.jobId, candidateId: nextCandidateId, runId: data.runId },
+            'Could not enqueue the next screening candidate',
+          );
+          const settled = await this.credits.settle({
+            reservationId: data.reservationId,
+            quantity: completedThisRun,
+            description: `Screening ${completedThisRun} CV`,
+          });
+          await this.repository.resetIncompleteRun({
+            jobId: data.jobId,
+            reservationId: data.reservationId,
+            runId: data.runId,
+            creditsCharged: settled.charged,
+            cancellationRequested: false,
+            progress: { ...counts, outstanding: counts.queued },
+          });
+        }
+      }
+      return;
+    }
+
+    const state = deriveJobOutcome(counts);
+    if (!state) return;
+
+    const settled = await this.credits.settle({
+      reservationId: data.reservationId,
+      quantity: completedThisRun,
+      description: `Screening ${completedThisRun} CV`,
+    });
+    await this.repository.finalizeJob({
+      jobId: data.jobId,
+      state,
+      completedAt: new Date(),
+      failureReason:
+        state === 'COMPLETED'
+          ? null
+          : `${counts.failed} dari ${counts.completed + counts.failed} kandidat gagal diproses.`,
+      creditsCharged: job.creditsCharged + settled.charged,
+      message:
+        state === 'COMPLETED'
+          ? 'Semua kandidat selesai diproses.'
+          : state === 'PARTIALLY_COMPLETED'
+            ? `Batch selesai sebagian: ${counts.completed} berhasil, ${counts.failed} gagal.`
+            : 'Batch gagal: tidak ada kandidat yang berhasil diproses.',
+      progress: { ...counts, outstanding: 0 },
+    });
+  }
+
   /**
    * Settles the batch once every candidate has finished.
    *
@@ -242,49 +464,6 @@ export class ScreeningRunnerService {
     return state;
   }
 
-  /**
-   * Cancels the remaining work for a job (Phase 10's `PATCH .../:jobId`).
-   *
-   * Candidates that already finished keep their result and are still charged; everything
-   * else is failed and its hold released, so cancelling never leaks reserved credits.
-   */
-  async cancelRemaining(jobId: string, batchId: string, reason: string): Promise<void> {
-    await this.repository.failOpenCandidates({
-      jobId,
-      batchId,
-      reason,
-      completedAt: new Date(),
-    });
-
-    const countsByState = await this.repository.countCandidatesByBatchState([batchId]);
-    const raw = countsByState.get(batchId) ?? {};
-    const completed = raw.COMPLETED ?? 0;
-
-    const job = await this.repository.findJobById(jobId);
-    const settled = job?.reservationId
-      ? await this.credits.settle({
-          reservationId: job.reservationId,
-          quantity: completed,
-          description: `Screening ${completed} CV (dibatalkan)`,
-        })
-      : { charged: 0, released: 0, alreadySettled: false };
-
-    await this.repository.finalizeJob({
-      jobId,
-      state: 'CANCELLED',
-      completedAt: new Date(),
-      failureReason: reason,
-      creditsCharged: settled.charged,
-      message: 'Sesi screening dibatalkan.',
-      progress: {
-        queued: 0,
-        processing: 0,
-        completed,
-        // Counted after `failOpenCandidates`, so this already includes the ones just failed.
-        failed: raw.FAILED ?? 0,
-      },
-    });
-  }
 }
 
 export const screeningRunnerService = new ScreeningRunnerService();

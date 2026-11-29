@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   LIMITS,
+  type ScreeningStartRequest,
   type ScreeningBatchRejection,
   type ScreeningBatchUploadResult,
   type ScreeningCandidateList,
@@ -286,7 +289,11 @@ export class ScreeningBatchService {
    * batch answers `402` and leaves the uploaded list in place. `beginJob` claims the job
    * atomically, which makes a double click release its second hold instead of queueing twice.
    */
-  async startProcessing(userId: string, jobId: string): Promise<ScreeningJobDetail> {
+  async startProcessing(
+    userId: string,
+    jobId: string,
+    input: ScreeningStartRequest = {},
+  ): Promise<ScreeningJobDetail> {
     const job = await this.repository.findJobById(jobId);
     if (!job || job.userId !== userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');
@@ -302,16 +309,32 @@ export class ScreeningBatchService {
       throw AppError.conflict('Batch screening aktif tidak ditemukan.');
     }
 
+    const queuedCandidateIds = await this.repository.listQueuedCandidateIds(jobId, currentBatch.id);
+    if (queuedCandidateIds.length === 0) {
+      throw AppError.conflict('Tidak ada CV yang menunggu penilaian.');
+    }
+
+    const candidateIds = input.candidateId
+      ? queuedCandidateIds.filter((candidateId) => candidateId === input.candidateId)
+      : queuedCandidateIds;
+    if (candidateIds.length === 0) {
+      throw AppError.conflict('CV ini tidak lagi menunggu penilaian.');
+    }
+    const runId = input.runId ?? randomUUID();
+    const batchCounts = await this.repository.countCandidatesByBatchState([currentBatch.id]);
+    const baselineCompletedCount = batchCounts.get(currentBatch.id)?.COMPLETED ?? 0;
+
     const reservation = await this.credits.reserve({
       userId,
       feature: SCREENING_FEATURE,
-      quantity: job.totalCandidates,
+      quantity: candidateIds.length,
       referenceType: 'screening_job',
       referenceId: jobId,
     });
 
     const claimed = await this.repository.beginJob({
       jobId,
+      runId,
       reservationId: reservation.id,
       creditsReserved: reservation.reservedCredits,
     });
@@ -323,16 +346,22 @@ export class ScreeningBatchService {
     }
 
     try {
+      const firstCandidateId = candidateIds[0];
+      if (!firstCandidateId) {
+        throw AppError.conflict('Tidak ada CV yang menunggu penilaian.');
+      }
       await getScreeningQueue().enqueueCandidates({
         jobId,
-        candidateIds: await this.repository.listQueuedCandidateIds(jobId, currentBatch.id),
+        candidateIds: [firstCandidateId],
+        runId,
+        reservationId: reservation.id,
+        continueQueue: input.candidateId === undefined,
+        baselineCompletedCount,
       });
     } catch (error) {
       // Nothing ran, so the hold goes back and the job can be started again.
       logger.error({ err: error, jobId }, 'Could not enqueue the screening batch');
-      await this.credits
-        .release(reservation.id, 'screening-enqueue-failed')
-        .catch(() => undefined);
+      await this.credits.release(reservation.id, 'screening-enqueue-failed').catch(() => undefined);
       await this.repository.revertJobStart(jobId);
       await this.repository.recordJobEvent({
         jobId,
@@ -345,24 +374,32 @@ export class ScreeningBatchService {
     return this.jobs.getJob(userId, jobId);
   }
 
-  async listCandidates(input: {
+  async cancelProcessing(input: {
     userId: string;
     jobId: string;
-    page: number;
-    pageSize: number;
-  }): Promise<ScreeningCandidateList> {
+    runId: string;
+  }): Promise<{ runId: string; requested: boolean }> {
     const job = await this.repository.findJobById(input.jobId);
     if (!job || job.userId !== input.userId) {
       throw AppError.notFound('Sesi screening tidak ditemukan.');
     }
-    const currentBatch = job.batches[0];
-    if (!currentBatch) {
-      throw AppError.conflict('Batch screening aktif tidak ditemukan.');
-    }
+
+    const requested = await this.repository.requestRunCancellation(input);
+    return { runId: input.runId, requested };
+  }
+
+  async listCandidates(input: {
+    userId: string;
+    jobId: string;
+    batchId?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<ScreeningCandidateList> {
+    const { batch } = await this.jobs.getJobBatch(input.userId, input.jobId, input.batchId);
 
     const { items, total } = await this.repository.listCandidates({
       jobId: input.jobId,
-      batchId: currentBatch.id,
+      batchId: batch.id,
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
     });

@@ -80,6 +80,16 @@ function respondWithJobs(items: unknown[], onCreate?: () => unknown) {
         : {
             ...JOB,
             id: 'job-2',
+            batches: [
+              {
+                id: 'batch-1',
+                batchNumber: 1,
+                state: 'CREATED',
+                totalCandidates: 0,
+                completedCandidates: 0,
+                failedCandidates: 0,
+              },
+            ],
             state: 'CREATED',
             totalCandidates: 0,
             completedCandidates: 0,
@@ -142,13 +152,21 @@ describe('ScreeningPage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('lists the recruiter jobs with their progress counts', async () => {
+  it('lists the batch count and session creation date without a status badge', async () => {
     respondWithJobs([JOB]);
     renderScreeningPage();
 
     expect(await screen.findByText('Backend Engineer')).toBeInTheDocument();
-    expect(screen.getByText(/3 kandidat · 2 selesai · 1 gagal/)).toBeInTheDocument();
-    expect(screen.getByText('Selesai')).toBeInTheDocument();
+    expect(screen.getByText(/1 batch · dibuat/)).toBeInTheDocument();
+    expect(screen.queryByText(/Batch 1 · Selesai/)).not.toBeInTheDocument();
+  });
+
+  it('does not offer cancellation for an active batch', async () => {
+    respondWithJobs([{ ...JOB, state: 'PROCESSING', completedAt: null }]);
+    renderScreeningPage();
+
+    expect(await screen.findByText('Backend Engineer')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Batalkan/ })).not.toBeInTheDocument();
   });
 
   it('invites the recruiter to create the first session', async () => {

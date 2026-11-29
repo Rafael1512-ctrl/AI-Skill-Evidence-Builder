@@ -47,16 +47,31 @@ export class BullMqScreeningQueue implements ScreeningQueue {
   async enqueueCandidates(input: {
     jobId: string;
     candidateIds: readonly string[];
+    runId?: string;
+    reservationId?: string;
+    continueQueue?: boolean;
+    baselineCompletedCount?: number;
   }): Promise<void> {
     if (input.candidateIds.length === 0) return;
 
     await this.queue.addBulk(
       input.candidateIds.map((candidateId) => ({
         name: 'screen-candidate',
-        data: { jobId: input.jobId, candidateId, attempt: 1, isFinalAttempt: false },
+        data: {
+          jobId: input.jobId,
+          candidateId,
+          ...(input.runId ? { runId: input.runId } : {}),
+          ...(input.reservationId ? { reservationId: input.reservationId } : {}),
+          ...(input.continueQueue !== undefined ? { continueQueue: input.continueQueue } : {}),
+          ...(input.baselineCompletedCount !== undefined
+            ? { baselineCompletedCount: input.baselineCompletedCount }
+            : {}),
+          attempt: 1,
+          isFinalAttempt: false,
+        },
         opts: {
           // A stable id makes a repeated enqueue for the same candidate a no-op.
-          jobId: `${input.jobId}:${candidateId}`,
+          jobId: `${input.reservationId ?? input.jobId}:${candidateId}`,
           attempts: this.options.attempts,
           backoff: { type: 'exponential', delay: this.options.backoffMs },
         },

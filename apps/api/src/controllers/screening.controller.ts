@@ -2,9 +2,13 @@ import type { Request, Response } from 'express';
 
 import type {
   CreateScreeningJobInput,
+  BulkVerificationRequest,
   PaginationQuery,
   RecruiterPreferences,
+  ScreeningBatchSelectionQuery,
+  ScreeningCandidateQuery,
   ScreeningReportRequest,
+  ScreeningStartRequest,
 } from '@aseb/shared';
 
 import { currentAuth } from '../middleware/auth.js';
@@ -92,16 +96,6 @@ export async function createScreeningBatch(req: Request, res: Response): Promise
   res.status(201).json({ data: { job } });
 }
 
-/** PATCH /api/screening/jobs/:jobId - cancels a job that has not finished. */
-export async function updateJobState(req: Request, res: Response): Promise<void> {
-  const auth = currentAuth(req);
-  const { jobId } = validatedParams<{ jobId: string }>(req);
-  validatedBody<{ state: 'CANCELLED' }>(req);
-
-  const job = await screeningService.cancelJob(auth.userId, jobId);
-  res.json({ data: { job } });
-}
-
 /** GET /api/screening/jobs/:jobId/progress */
 export async function getProgress(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);
@@ -135,20 +129,36 @@ export async function uploadCandidates(req: Request, res: Response): Promise<voi
 export async function startJob(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);
   const { jobId } = validatedParams<{ jobId: string }>(req);
+  const body = validatedBody<ScreeningStartRequest>(req);
 
-  const job = await screeningBatchService.startProcessing(auth.userId, jobId);
+  const job = await screeningBatchService.startProcessing(auth.userId, jobId, body);
   res.status(201).json({ data: { job } });
 }
 
-/** GET /api/screening/jobs/:jobId/candidates - the uploaded batch, oldest first. */
+/** POST /api/screening/jobs/:jobId/start/cancel - stop after the active CV is saved. */
+export async function cancelScreeningRun(req: Request, res: Response): Promise<void> {
+  const auth = currentAuth(req);
+  const { jobId } = validatedParams<{ jobId: string }>(req);
+  const { runId } = validatedBody<BulkVerificationRequest>(req);
+
+  const cancellation = await screeningBatchService.cancelProcessing({
+    userId: auth.userId,
+    jobId,
+    runId,
+  });
+  res.json({ data: { cancellation } });
+}
+
+/** GET /api/screening/jobs/:jobId/candidates - a batch's uploaded candidates, oldest first. */
 export async function listCandidates(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);
   const { jobId } = validatedParams<{ jobId: string }>(req);
-  const query = validatedQuery<PaginationQuery>(req);
+  const query = validatedQuery<ScreeningCandidateQuery>(req);
 
   const candidates = await screeningBatchService.listCandidates({
     userId: auth.userId,
     jobId,
+    batchId: query.batchId,
     page: query.page,
     pageSize: query.pageSize,
   });
@@ -162,14 +172,15 @@ export async function listCandidates(req: Request, res: Response): Promise<void>
 /**
  * GET /api/screening/jobs/:jobId/results
  *
- * The scored, ranked batch with its evidence. Nothing is recomputed here: the stored
- * criterion results and scores are the source of truth.
+ * The scored, ranked batch with its evidence. `batchId` selects a batch from this session;
+ * nothing is recomputed here, and stored criterion results and scores remain the source of truth.
  */
 export async function getScreeningResults(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);
   const { jobId } = validatedParams<{ jobId: string }>(req);
+  const query = validatedQuery<ScreeningBatchSelectionQuery>(req);
 
-  const results = await screeningReportService.getResults(auth.userId, jobId);
+  const results = await screeningReportService.getResults(auth.userId, jobId, query.batchId);
   res.json({ data: { results } });
 }
 
@@ -256,11 +267,28 @@ export async function getVerificationEstimate(req: Request, res: Response): Prom
 export async function verifyCandidates(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);
   const { jobId } = validatedParams<{ jobId: string }>(req);
+  const { runId } = validatedBody<BulkVerificationRequest>(req);
 
   const verification = await portfolioVerificationService.verifyCandidates({
     userId: auth.userId,
     jobId,
+    runId,
   });
 
   res.status(201).json({ data: { verification } });
+}
+
+/** POST /api/screening/jobs/:jobId/verification/cancel */
+export async function cancelBulkVerification(req: Request, res: Response): Promise<void> {
+  const auth = currentAuth(req);
+  const { jobId } = validatedParams<{ jobId: string }>(req);
+  const { runId } = validatedBody<BulkVerificationRequest>(req);
+
+  const cancellation = await portfolioVerificationService.cancelBulkVerification({
+    userId: auth.userId,
+    jobId,
+    runId,
+  });
+
+  res.json({ data: { cancellation } });
 }

@@ -520,6 +520,89 @@ export class ScreeningRepository {
     });
   }
 
+  /**
+   * Claims a candidate only while its run still owns the job's credit reservation. A cancel
+   * request therefore prevents the next queued candidate from entering PROCESSING.
+   */
+  async claimCandidateForRun(input: {
+    jobId: string;
+    batchId: string;
+    candidateId: string;
+    runId: string;
+    reservationId: string;
+    startedAt: Date;
+  }): Promise<boolean> {
+    return getPrisma().$transaction(async (tx) => {
+      const job = await tx.screeningJob.findFirst({
+        where: {
+          id: input.jobId,
+          state: { in: ['QUEUED', 'PROCESSING'] },
+          reservationId: input.reservationId,
+          cancelledAt: null,
+        },
+        select: { state: true },
+      });
+      if (!job) return false;
+
+      const activeRun = await tx.screeningJob.updateMany({
+        where: {
+          id: input.jobId,
+          state: { in: ['QUEUED', 'PROCESSING'] },
+          reservationId: input.reservationId,
+          cancelledAt: null,
+        },
+        data: { updatedAt: input.startedAt },
+      });
+      if (activeRun.count !== 1) return false;
+
+      const candidate = await tx.screeningCandidate.updateMany({
+        where: {
+          id: input.candidateId,
+          jobId: input.jobId,
+          batchId: input.batchId,
+          state: { in: ['QUEUED', 'PROCESSING'] },
+        },
+        data: {
+          state: 'PROCESSING',
+          startedAt: input.startedAt,
+          attempts: { increment: 1 },
+          failureReason: null,
+        },
+      });
+      if (candidate.count !== 1) return false;
+
+      if (job.state === 'QUEUED') {
+        const updated = await tx.screeningJob.updateMany({
+          where: {
+            id: input.jobId,
+            state: 'QUEUED',
+            reservationId: input.reservationId,
+            cancelledAt: null,
+          },
+          data: { state: 'PROCESSING', startedAt: input.startedAt },
+        });
+        if (updated.count !== 1) {
+          await tx.screeningCandidate.updateMany({
+            where: { id: input.candidateId, state: 'PROCESSING' },
+            data: { state: 'QUEUED', startedAt: null },
+          });
+          return false;
+        }
+
+        await tx.screeningJobEvent.create({
+          data: {
+            jobId: input.jobId,
+            type: 'STATE_CHANGED' satisfies ScreeningJobEventType,
+            message: 'Pemrosesan batch dimulai.',
+            payload: toJson({ state: 'PROCESSING', runId: input.runId }),
+          },
+        });
+      }
+
+      return true;
+    });
+  }
+
   async markCandidateQueuedForRetry(input: {
     candidateId: string;
     failureReason: string;
@@ -563,6 +646,7 @@ export class ScreeningRepository {
    */
   async beginJob(input: {
     jobId: string;
+    runId: string;
     reservationId: string;
     creditsReserved: number;
   }): Promise<boolean> {
@@ -587,7 +671,7 @@ export class ScreeningRepository {
           jobId: input.jobId,
           type: 'STATE_CHANGED' satisfies ScreeningJobEventType,
           message: 'Batch dimulai dan masuk antrean.',
-          payload: toJson({ state: 'QUEUED' }),
+          payload: toJson({ state: 'QUEUED', runId: input.runId }),
         },
       });
       return true;
@@ -609,6 +693,117 @@ export class ScreeningRepository {
       select: { id: true },
     });
     return candidates.map((candidate) => candidate.id);
+  }
+
+  async requestRunCancellation(input: {
+    jobId: string;
+    userId: string;
+    runId: string;
+  }): Promise<boolean> {
+    return getPrisma().$transaction(async (tx) => {
+      const job = await tx.screeningJob.findFirst({
+        where: {
+          id: input.jobId,
+          userId: input.userId,
+          state: { in: ['QUEUED', 'PROCESSING'] },
+          cancelledAt: null,
+          reservationId: { not: null },
+        },
+        select: { id: true, reservationId: true },
+      });
+      if (!job?.reservationId) return false;
+
+      const latestStateEvent = await tx.screeningJobEvent.findFirst({
+        where: { jobId: input.jobId, type: 'STATE_CHANGED' },
+        orderBy: { createdAt: 'desc' },
+        select: { payload: true },
+      });
+      const payload = latestStateEvent?.payload;
+      if (
+        typeof payload !== 'object' ||
+        payload === null ||
+        Array.isArray(payload) ||
+        !('runId' in payload) ||
+        payload.runId !== input.runId
+      ) {
+        return false;
+      }
+
+      const updated = await tx.screeningJob.updateMany({
+        where: {
+          id: input.jobId,
+          userId: input.userId,
+          state: { in: ['QUEUED', 'PROCESSING'] },
+          reservationId: job.reservationId,
+          cancelledAt: null,
+        },
+        data: { cancelledAt: new Date() },
+      });
+      if (updated.count !== 1) return false;
+
+      await tx.screeningJobEvent.create({
+        data: {
+          jobId: input.jobId,
+          type: 'PROGRESS',
+          message: 'Pembatalan proses penilaian diminta.',
+          payload: toJson({ runId: input.runId, cancellationRequested: true }),
+        },
+      });
+      return true;
+    });
+  }
+
+  /**
+   * Returns a partially processed run to CREATED without touching any finished candidates.
+   * The reservation has already been settled for the run's completed CVs.
+   */
+  async resetIncompleteRun(input: {
+    jobId: string;
+    reservationId: string;
+    runId: string;
+    creditsCharged: number;
+    cancellationRequested: boolean;
+    progress: Record<string, number>;
+  }): Promise<boolean> {
+    return getPrisma().$transaction(async (tx) => {
+      const updated = await tx.screeningJob.updateMany({
+        where: {
+          id: input.jobId,
+          state: 'PROCESSING',
+          reservationId: input.reservationId,
+        },
+        data: {
+          state: 'CREATED',
+          reservationId: null,
+          creditsReserved: 0,
+          creditsCharged: { increment: input.creditsCharged },
+          completedCandidates: input.progress.completed ?? 0,
+          failedCandidates: input.progress.failed ?? 0,
+          failureReason: null,
+          startedAt: null,
+          completedAt: null,
+          cancelledAt: null,
+        },
+      });
+      if (updated.count !== 1) return false;
+
+      await tx.screeningJobEvent.create({
+        data: {
+          jobId: input.jobId,
+          type: 'STATE_CHANGED',
+          message: input.cancellationRequested
+            ? 'Proses dihentikan setelah CV aktif selesai; sisa CV tetap menunggu.'
+            : 'Penilaian CV terpilih selesai; sisa CV tetap menunggu.',
+          payload: toJson({
+            state: 'CREATED',
+            runId: input.runId,
+            cancellationRequested: input.cancellationRequested,
+            ...input.progress,
+          }),
+        },
+      });
+      return true;
+    });
   }
 
   /**
@@ -658,6 +853,7 @@ export class ScreeningRepository {
           failedCandidates: input.progress.failed ?? 0,
           // Whatever was not charged is no longer held: the reservation is settled or released.
           creditsReserved: 0,
+          cancelledAt: null,
         },
       });
 
@@ -683,24 +879,6 @@ export class ScreeningRepository {
 
       return { changed };
     });
-  }
-
-  /** Fails every candidate that has not reached a terminal state (job cancellation). */
-  async failOpenCandidates(input: {
-    jobId: string;
-    batchId: string;
-    reason: string;
-    completedAt: Date;
-  }): Promise<number> {
-    const updated = await getPrisma().screeningCandidate.updateMany({
-      where: {
-        jobId: input.jobId,
-        batchId: input.batchId,
-        state: { in: ['QUEUED', 'PROCESSING'] },
-      },
-      data: { state: 'FAILED', failureReason: input.reason, completedAt: input.completedAt },
-    });
-    return updated.count;
   }
 
   async recordJobEvent(input: {
@@ -1018,41 +1196,18 @@ export class ScreeningRepository {
     return result;
   }
 
-  /**
-   * Cancels a job that has not finished.
-   *
-   * Returns `null` when the job does not exist for this user or is already in a terminal
-   * state, so the caller can distinguish 404 from 409.
-   */
-  async cancelJob(input: {
-    jobId: string;
-    userId: string;
-  }): Promise<{ job: ScreeningJobWithRequirements | null; changed: boolean }> {
-    const changed = await getPrisma().$transaction(async (tx) => {
-      const updated = await tx.screeningJob.updateMany({
-        where: {
-          id: input.jobId,
-          userId: input.userId,
-          state: { notIn: ['COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED', 'CANCELLED'] },
-        },
-        data: { state: 'CANCELLED', cancelledAt: new Date() },
-      });
+  async findCancelledCandidateBatchIds(batchIds: readonly string[]): Promise<Set<string>> {
+    if (batchIds.length === 0) return new Set();
 
-      if (updated.count === 0) return false;
-
-      await tx.screeningJobEvent.create({
-        data: {
-          jobId: input.jobId,
-          type: 'STATE_CHANGED' satisfies ScreeningJobEventType,
-          message: 'Screening job dibatalkan.',
-          payload: toJson({ state: 'CANCELLED' }),
-        },
-      });
-
-      return true;
+    const candidates = await getPrisma().screeningCandidate.findMany({
+      where: {
+        batchId: { in: [...batchIds] },
+        state: 'FAILED',
+        failureReason: { contains: 'dibatalkan', mode: 'insensitive' },
+      },
+      distinct: ['batchId'],
+      select: { batchId: true },
     });
-
-    const job = await this.findJobById(input.jobId);
-    return { job: job && job.userId === input.userId ? job : null, changed };
+    return new Set(candidates.map((candidate) => candidate.batchId));
   }
 }

@@ -110,8 +110,13 @@ function makeRepository(
       evidence.length = 0;
       return count;
     },
-    async setCandidateVerificationStatus(input: { status: string }) {
+    async setCandidateVerificationStatus(input: {
+      candidateId: string;
+      status: VerificationCandidateRow['verificationStatus'];
+    }) {
       statuses.push(input.status);
+      const candidate = candidates.find((item) => item.id === input.candidateId);
+      if (candidate) candidate.verificationStatus = input.status;
     },
   } as unknown as ScreeningRepository;
 
@@ -231,14 +236,19 @@ function makePricing(unitCredits = 2): PricingService {
 /** A fetcher that only resolves when the test releases it, to hold one verification in flight. */
 function makeBlockingFetcher() {
   let release: () => void = () => {};
+  let markStarted: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
   });
   const calls: string[] = [];
   const provider = {
     name: 'blocking',
     async get({ url }: { url: string }) {
       calls.push(url);
+      markStarted();
       await gate;
       return {
         url,
@@ -251,7 +261,7 @@ function makeBlockingFetcher() {
       };
     },
   } as unknown as OutboundHttpProvider;
-  return { provider, calls, release: () => release() };
+  return { provider, calls, started, release: () => release() };
 }
 
 function makeService(
@@ -564,7 +574,7 @@ describe('candidate verification', () => {
       candidateId: 'cand-1',
     });
     // Let the first request reach the fetch (and hold the per-candidate lock).
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fetcher.started;
     expect(fetcher.calls).toHaveLength(1);
 
     await expect(
@@ -614,6 +624,13 @@ const BULK_CANDIDATES: VerificationCandidateRow[] = [
     state: 'COMPLETED',
     verificationStatus: 'SUPPORTED',
   },
+  {
+    id: 'cand-6',
+    candidateName: 'Fajar',
+    cvText: 'CV Fajar\nhttps://github.com/fajar',
+    state: 'COMPLETED',
+    verificationStatus: 'UNVERIFIED',
+  },
 ];
 
 describe('bulk verification preflight', () => {
@@ -631,7 +648,7 @@ describe('bulk verification preflight', () => {
       unitCredits: 2,
       eligibleCount: 2,
       totalCredits: 4,
-      alreadyVerifiedCount: 1,
+      alreadyVerifiedCount: 2,
       inProgressCount: 1,
       noLinkCount: 1,
       balance: 100,
@@ -749,6 +766,52 @@ describe('bulk verification run', () => {
     expect(credits.reserves).toHaveLength(1);
     expect(credits.settles).toHaveLength(1);
     expect(fetcher.calls).toHaveLength(2);
+  });
+
+  it('finishes the active candidate, stops before the next, and settles only completed work', async () => {
+    const repository = makeRepository({ candidates: BULK_CANDIDATES.slice(0, 2) });
+    const credits = makeCredits();
+    const fetcher = makeBlockingFetcher();
+    const ai = makeAiProvider();
+    const service = new PortfolioVerificationService(
+      repository.repository,
+      credits.service,
+      () => fetcher.provider,
+      () => ai.provider,
+      (async () => {}) as unknown as typeof recordAiUsage,
+      makePricing(2),
+    );
+    const runId = 'bulk-run-cancel';
+    const running = service.verifyCandidates({ userId: 'user-1', jobId: 'job-1', runId });
+
+    await fetcher.started;
+    await expect(
+      service.cancelBulkVerification({ userId: 'user-1', jobId: 'job-1', runId }),
+    ).resolves.toEqual({ runId, requested: true });
+
+    fetcher.release();
+    await expect(running).resolves.toMatchObject({
+      eligibleCount: 2,
+      verifiedCount: 1,
+      cancelled: true,
+      remainingCount: 1,
+      results: [{ candidateId: 'cand-1', verificationStatus: 'SUPPORTED' }],
+    });
+    expect(fetcher.calls).toEqual(['https://github.com/andi']);
+    expect(credits.settles).toHaveLength(1);
+    expect(credits.settles[0]).toMatchObject({ quantity: 1 });
+
+    const resumed = await service.verifyCandidates({ userId: 'user-1', jobId: 'job-1' });
+    expect(resumed).toMatchObject({
+      eligibleCount: 1,
+      verifiedCount: 1,
+      cancelled: false,
+      remainingCount: 0,
+      results: [{ candidateId: 'cand-2', verificationStatus: 'SUPPORTED' }],
+    });
+    expect(fetcher.calls).toEqual(['https://github.com/andi', 'https://github.com/budi']);
+    expect(credits.settles).toHaveLength(2);
+    expect(credits.settles[1]).toMatchObject({ quantity: 1 });
   });
 
   it('never charges twice for an already-verified candidate', async () => {

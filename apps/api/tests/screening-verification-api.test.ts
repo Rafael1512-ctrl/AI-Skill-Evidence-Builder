@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  bulkVerificationCancellationResponseSchema,
   bulkVerificationResponseSchema,
   candidateVerificationResponseSchema,
   screeningResultPayloadResponseSchema,
@@ -122,7 +123,17 @@ describe('candidate verification API', () => {
   }
 
   function postBulk(jobId: string, target: DevSession = session) {
-    return request(app).post(`/api/screening/jobs/${jobId}/verification`).set(bearer(target));
+    return request(app)
+      .post(`/api/screening/jobs/${jobId}/verification`)
+      .set(bearer(target))
+      .send({ runId: `bulk-run-${target.userId}` });
+  }
+
+  function postBulkCancellation(jobId: string, runId: string, target: DevSession = session) {
+    return request(app)
+      .post(`/api/screening/jobs/${jobId}/verification/cancel`)
+      .set(bearer(target))
+      .send({ runId });
   }
 
   function postIndividual(jobId: string, candidateId: string, target: DevSession = session) {
@@ -150,6 +161,9 @@ describe('candidate verification API', () => {
     ).toBe(401);
     expect((await request(app).post(`/api/screening/jobs/${jobId}/verification`)).status).toBe(401);
     expect(
+      (await request(app).post(`/api/screening/jobs/${jobId}/verification/cancel`)).status,
+    ).toBe(401);
+    expect(
       (
         await request(app).post(
           `/api/screening/jobs/${jobId}/candidates/${candidateId}/verification`,
@@ -160,6 +174,18 @@ describe('candidate verification API', () => {
     expect((await getEstimate(jobId, other)).status).toBe(404);
     expect((await postBulk(jobId, other)).status).toBe(404);
     expect((await postIndividual(jobId, candidateId, other)).status).toBe(404);
+  });
+
+  it('accepts cancellation only for an active run id', async () => {
+    const jobId = await createJob();
+    const runId = 'stale-bulk-run';
+
+    const response = await postBulkCancellation(jobId, runId);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+
+    const parsed = bulkVerificationCancellationResponseSchema.safeParse(response.body.data);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    expect(response.body.data.cancellation).toEqual({ runId, requested: false });
   });
 
   it('verifies one candidate through the existing endpoint and charges one unit', async () => {

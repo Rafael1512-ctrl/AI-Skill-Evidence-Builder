@@ -104,6 +104,7 @@ function reportInput(candidates: readonly CandidateResult[] = [candidate()]) {
       startedAt: '2026-09-26T09:01:00.000Z',
       completedAt: '2026-09-26T09:05:00.000Z',
     },
+    batch: { id: 'batch-1', batchNumber: 1 },
     methodologyNote: SCREENING_METHODOLOGY_NOTE,
     candidates,
     generatedAt: '2026-09-26T10:00:00.000Z',

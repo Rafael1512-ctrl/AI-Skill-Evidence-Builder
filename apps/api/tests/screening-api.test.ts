@@ -333,7 +333,7 @@ describe('screening API', () => {
   });
 
   /* ------------------------------------------------------------------ */
-  /* Ownership, listing, cancellation and progress                       */
+  /* Ownership, listing and progress                                      */
   /* ------------------------------------------------------------------ */
 
   it('lists only the caller’s own jobs', async () => {
@@ -396,54 +396,13 @@ describe('screening API', () => {
     });
   });
 
-  it('cancels a job once and refuses a second cancellation', async () => {
-    const job = await jobFixture();
-
-    const cancelled = await request(app)
-      .patch(`/api/screening/jobs/${job.id}`)
-      .set(bearer(session))
-      .send({ state: 'CANCELLED' });
-
-    expect(cancelled.status).toBe(200);
-    expect(cancelled.body.data.job.state).toBe('CANCELLED');
-    expect(cancelled.body.data.job.cancelledAt).toBeTruthy();
-
-    const progress = await request(app)
-      .get(`/api/screening/jobs/${job.id}/progress`)
-      .set(bearer(session));
-    expect(progress.body.data.progress.finished).toBe(true);
-
-    const again = await request(app)
-      .patch(`/api/screening/jobs/${job.id}`)
-      .set(bearer(session))
-      .send({ state: 'CANCELLED' });
-
-    expect(again.status).toBe(409);
-    expect(again.body.error.code).toBe('CONFLICT');
-
-    const events = await ctx.prisma.screeningJobEvent.findMany({
-      where: { jobId: job.id },
-      orderBy: { createdAt: 'asc' },
-    });
-    // Two state changes (created, cancelled) plus the settlement's PROGRESS entry, which Phase 12
-    // started writing when cancelling also fails the remaining candidates and releases the hold.
-    expect(events.map((event) => event.type)).toEqual([
-      'STATE_CHANGED',
-      'STATE_CHANGED',
-      'PROGRESS',
-    ]);
-    expect(events.filter((event) => event.type === 'STATE_CHANGED')).toHaveLength(2);
-  });
-
-  it('rejects any state change other than cancellation', async () => {
+  it('does not expose a session cancellation endpoint', async () => {
     const job = await jobFixture();
 
     const response = await request(app)
       .patch(`/api/screening/jobs/${job.id}`)
       .set(bearer(session))
-      .send({ state: 'COMPLETED' });
-
-    expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+      .send({ state: 'CANCELLED' });
+    expect(response.status).toBe(404);
   });
 });

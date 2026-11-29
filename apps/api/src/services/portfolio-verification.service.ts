@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   LIMITS,
   type BulkVerificationResult,
@@ -86,6 +88,10 @@ export interface PlanVerificationInput {
   jobId: string;
 }
 
+export interface BulkVerificationInput extends PlanVerificationInput {
+  runId?: string;
+}
+
 /** The candidate fields the verifier needs. The full row never leaves the server. */
 export interface VerificationCandidateRow {
   id: string;
@@ -100,6 +106,12 @@ interface VerificationPartition {
   alreadyVerifiedCount: number;
   inProgressCount: number;
   noLinkCount: number;
+}
+
+interface ActiveBulkVerification {
+  runId: string;
+  userId: string;
+  cancelRequested: boolean;
 }
 
 /** True when a CV exposes at least one link the server can actually fetch and summarise. */
@@ -129,6 +141,7 @@ function hasFetchableLink(cvText: string | null): boolean {
 export class PortfolioVerificationService {
   /** Candidate ids currently being verified in this process; a guard against duplicate work. */
   private readonly inFlight = new Set<string>();
+  private readonly activeBulkRuns = new Map<string, ActiveBulkVerification>();
 
   constructor(
     private readonly repository = new ScreeningRepository(),
@@ -233,62 +246,118 @@ export class PortfolioVerificationService {
    * once for the candidates whose page was genuinely fetched and summarised, and the remainder
    * is released in the same atomic settlement.
    *
-   * Duplicate protection: candidates already `SUPPORTED` are not eligible, a candidate currently
-   * in flight is skipped rather than queued twice, and the settlement is keyed by the reservation
-   * so a replayed request cannot charge twice.
+   * Duplicate protection: only `NOT_CHECKED` candidates are eligible, a candidate currently in
+   * flight is skipped rather than queued twice, and the settlement is keyed by the reservation so
+   * a replayed request cannot charge twice.
    */
-  async verifyCandidates(input: PlanVerificationInput): Promise<BulkVerificationResult> {
-    const batchId = await this.requireOwnedJob(input.userId, input.jobId);
-    const partition = this.partitionCandidates(
-      await this.repository.listCandidatesForVerification(input.jobId, batchId),
-    );
-    const estimate = await this.buildEstimate(input.userId, partition);
-
-    if (!env.PORTFOLIO_VERIFICATION_ENABLED || estimate.eligibleCount === 0) {
-      return this.emptyBulkResult(input.jobId, estimate.unitCredits, estimate.eligibleCount);
+  async verifyCandidates(input: BulkVerificationInput): Promise<BulkVerificationResult> {
+    const activeRun = this.activeBulkRuns.get(input.jobId);
+    if (activeRun) {
+      throw AppError.conflict('Verifikasi massal untuk sesi ini sedang berjalan.');
     }
 
-    const reservation = await this.credits.reserve({
+    const run: ActiveBulkVerification = {
+      runId: input.runId ?? randomUUID(),
       userId: input.userId,
-      feature: VERIFICATION_FEATURE,
-      quantity: estimate.eligibleCount,
-      referenceType: 'screening_job',
-      referenceId: input.jobId,
-    });
+      cancelRequested: false,
+    };
+    this.activeBulkRuns.set(input.jobId, run);
 
-    const results: CandidateVerificationResult[] = [];
-    let verifiedCount = 0;
-
-    for (const candidate of partition.eligible) {
-      // Already being verified by another request: skip instead of creating a second job.
-      if (this.inFlight.has(candidate.id)) continue;
-
-      const links = extractLinksFromText(candidate.cvText ?? '');
-      if (links.length === 0) continue;
-
-      const outcome = await this.withCandidateLock(candidate.id, () =>
-        this.runVerification({ candidate, links, userId: input.userId }),
+    try {
+      const batchId = await this.requireOwnedJob(input.userId, input.jobId);
+      const partition = this.partitionCandidates(
+        await this.repository.listCandidatesForVerification(input.jobId, batchId),
       );
-      if (outcome.billable) verifiedCount += 1;
-      results.push(outcome.result);
+      const estimate = await this.buildEstimate(input.userId, partition);
+
+      if (!env.PORTFOLIO_VERIFICATION_ENABLED || estimate.eligibleCount === 0) {
+        return this.emptyBulkResult(input.jobId, estimate.unitCredits, estimate.eligibleCount);
+      }
+
+      if (run.cancelRequested) {
+        return this.emptyBulkResult(
+          input.jobId,
+          estimate.unitCredits,
+          estimate.eligibleCount,
+          true,
+          estimate.eligibleCount,
+        );
+      }
+
+      const reservation = await this.credits.reserve({
+        userId: input.userId,
+        feature: VERIFICATION_FEATURE,
+        quantity: estimate.eligibleCount,
+        referenceType: 'screening_job',
+        referenceId: input.jobId,
+      });
+
+      const results: CandidateVerificationResult[] = [];
+      let verifiedCount = 0;
+      let processingError: unknown;
+      let failed = false;
+
+      try {
+        for (const candidate of partition.eligible) {
+          if (run.cancelRequested) break;
+          // Already being verified by another request: skip instead of creating a second job.
+          if (this.inFlight.has(candidate.id)) continue;
+
+          const links = extractLinksFromText(candidate.cvText ?? '');
+          if (links.length === 0) continue;
+
+          const outcome = await this.withCandidateLock(candidate.id, () =>
+            this.runVerification({ candidate, links, userId: input.userId }),
+          );
+          if (outcome.billable) verifiedCount += 1;
+          results.push(outcome.result);
+        }
+      } catch (error) {
+        failed = true;
+        processingError = error;
+      }
+
+      const settlement = await this.credits.settle({
+        reservationId: reservation.id,
+        quantity: verifiedCount,
+        description: `Verifikasi bukti untuk ${verifiedCount} dari ${estimate.eligibleCount} kandidat`,
+        idempotencyKey: `evidence_verification_bulk:${reservation.id}`,
+      });
+
+      if (failed) throw processingError;
+
+      const remainingCount = Math.max(0, estimate.eligibleCount - results.length);
+      return {
+        jobId: input.jobId,
+        feature: VERIFICATION_FEATURE,
+        unitCredits: estimate.unitCredits,
+        eligibleCount: estimate.eligibleCount,
+        verifiedCount,
+        creditsCharged: settlement.charged,
+        cancelled: run.cancelRequested && remainingCount > 0,
+        remainingCount,
+        results,
+      };
+    } finally {
+      if (this.activeBulkRuns.get(input.jobId) === run) {
+        this.activeBulkRuns.delete(input.jobId);
+      }
+    }
+  }
+
+  async cancelBulkVerification(input: {
+    userId: string;
+    jobId: string;
+    runId: string;
+  }): Promise<{ runId: string; requested: boolean }> {
+    await this.requireOwnedJob(input.userId, input.jobId);
+    const run = this.activeBulkRuns.get(input.jobId);
+    if (!run || run.runId !== input.runId || run.userId !== input.userId) {
+      return { runId: input.runId, requested: false };
     }
 
-    const settlement = await this.credits.settle({
-      reservationId: reservation.id,
-      quantity: verifiedCount,
-      description: `Verifikasi bukti untuk ${verifiedCount} dari ${estimate.eligibleCount} kandidat`,
-      idempotencyKey: `evidence_verification_bulk:${reservation.id}`,
-    });
-
-    return {
-      jobId: input.jobId,
-      feature: VERIFICATION_FEATURE,
-      unitCredits: estimate.unitCredits,
-      eligibleCount: estimate.eligibleCount,
-      verifiedCount,
-      creditsCharged: settlement.charged,
-      results,
-    };
+    run.cancelRequested = true;
+    return { runId: input.runId, requested: true };
   }
 
   /** Fetches, summarises and stores the links of one candidate. Performs no credit movement. */
@@ -375,7 +444,7 @@ export class PortfolioVerificationService {
         inProgressCount += 1;
         continue;
       }
-      if (candidate.verificationStatus === 'SUPPORTED') {
+      if (candidate.verificationStatus !== 'NOT_CHECKED') {
         alreadyVerifiedCount += 1;
         continue;
       }
@@ -423,6 +492,8 @@ export class PortfolioVerificationService {
     jobId: string,
     unitCredits: number,
     eligibleCount: number,
+    cancelled = false,
+    remainingCount = 0,
   ): BulkVerificationResult {
     return {
       jobId,
@@ -431,6 +502,8 @@ export class PortfolioVerificationService {
       eligibleCount,
       verifiedCount: 0,
       creditsCharged: 0,
+      cancelled,
+      remainingCount,
       results: [],
     };
   }

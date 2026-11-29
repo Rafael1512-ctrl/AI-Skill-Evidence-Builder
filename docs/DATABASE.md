@@ -167,8 +167,9 @@ Key details:
 - **No credits move at creation.** Candidates, reservation/settlement of
   `HRD_SCREEN_PER_CV` and queueing belong to Phases 11-12; `reservation_id`,
   `credits_reserved` and `credits_charged` stay `NULL`/`0` until a batch is submitted.
-- Every creation and cancellation appends a `screening_job_events` row
-  (`STATE_CHANGED`), which is the audit trail the later phases and the admin console read.
+- Job creation appends a `screening_job_events` row (`STATE_CHANGED`), which is the audit
+  trail the later phases and the admin console read. Screening cancellation is no longer
+  available; historical `CANCELLED` records remain readable.
 
 #### Batch upload and the credit hold (Phase 11)
 
@@ -223,9 +224,9 @@ Key details:
   number and `credits_reserved` returns to `0` (nothing is held any more), while the
   reservation row keeps the audit trail. A reservation settled at zero is `SETTLED` with
   `settled_credits = 0` - not `RELEASED`.
-- **Cancellation settles too.** `PATCH /screening/jobs/:jobId` fails every candidate that has
-  not finished, settles for the candidates that did, and finalises the job as `CANCELLED`, so a
-  cancelled batch cannot leave an `ACTIVE` hold behind.
+- **Batch history is derived without another table.** The detail response uses the active job
+  state for the current batch and candidate outcomes for previous batches. Legacy cancelled
+  batches are recognised from their stored candidate failure reasons.
 - **At-least-once delivery is safe.** A candidate already `COMPLETED`/`FAILED` is skipped, and
   settlement is idempotent through the reservation state and the ledger's idempotency key, so a
   redelivered job cannot double-charge.

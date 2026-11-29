@@ -8,7 +8,6 @@ import {
   recruiterPreferencesSchema,
   screeningBatchUploadResultSchema,
   screeningCandidateListSchema,
-  screeningJobStateUpdateSchema,
 } from '@aseb/shared';
 
 import { defaultRecruiterPreferences } from '../src/services/recruiter-preference.service.js';
@@ -149,10 +148,6 @@ describe('screening job contract', () => {
     ).toBe(false);
   });
 
-  it('allows cancelling and nothing else', () => {
-    expect(screeningJobStateUpdateSchema.safeParse({ state: 'CANCELLED' }).success).toBe(true);
-    expect(screeningJobStateUpdateSchema.safeParse({ state: 'COMPLETED' }).success).toBe(false);
-  });
 });
 
 describe('batch upload contract', () => {

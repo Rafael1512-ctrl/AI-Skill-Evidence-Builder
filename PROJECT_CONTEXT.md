@@ -45,6 +45,10 @@ the BullMQ worker and nginx, and serves the web app at `http://localhost:8080`. 
 for `db`, `redis`, `api` and `web`; the nginx `/api` proxy and development sign-up were smoke-tested.
 `.env.docker.example` was added for a credential-free offline presentation stack, while
 `.env.docker` remains git-ignored.
+Addendum 2026-11-29: HRD CV scoring now supports one-CV actions and sequential bulk processing.
+Bulk scoring can be gracefully stopped after the active CV finishes; unprocessed CVs remain
+queued, their reserved credits are released, and the UI reports completed/remaining CVs and the
+exact refunded credit amount. Link verification remains a separate action (§8.74).
 
 **Workflow rule in force:** work phase by phase and stop at the end of every phase for explicit
 approval. Do not begin the next phase until the owner says `Lanjutkan Phase N`.
@@ -207,8 +211,9 @@ test suite where marked.
 /api/screening/preferences/versions`, `POST /api/screening/jobs` (state `CREATED`, requirements
   with 1-based `sortOrder` and schema defaults, inherited or overridden category weights/notes,
   a `STATE_CHANGED` `ScreeningJobEvent`), `GET /api/screening/jobs`, `GET
-/api/screening/jobs/:jobId`, `PATCH /api/screening/jobs/:jobId` (cancel only) and `GET
-/api/screening/jobs/:jobId/progress`. No credits are reserved: candidates, reservation and
+/api/screening/jobs/:jobId` and `GET /api/screening/jobs/:jobId/progress`. Screening cancellation
+is no longer offered in the UI or API; historical `CANCELLED` records remain readable. No credits
+are reserved: candidates, reservation and
   queueing are Phases 11-12. Recruiter UI is deferred to Phase 11/15, when a job can actually
   receive candidates and show results. Covered by `tests/screening-contracts.test.ts` (12,
   executed), `tests/screening-prompt.test.ts` (9, executed) and `tests/screening-api.test.ts`
@@ -228,9 +233,12 @@ test suite where marked.
   starts the active batch and settled per candidate by Phases 12-13. Each screening session
   now has sequential `ScreeningBatch` rows; new sessions start at batch 1, and
   `POST /api/screening/jobs/:jobId/batches` opens the next batch only after the active batch
-  reaches a terminal state. Upload, progress, candidate and result reads are scoped to that
-  active batch. The additive migration backfills all existing sessions and candidates into
-  batch 1. The HRD screening page exposes **Tambah Batch Baru**. Covered by
+  reaches a terminal state. Upload and progress target the active batch; candidate and result
+  reads default to it but can select another batch from the same session. The additive migration
+  backfills all existing sessions and candidates into
+  batch 1. The HRD screening page exposes **Tambah Batch Baru**. Session detail exposes its
+  available batches, and owner-scoped candidate/result reads accept `batchId` to view history
+  without enabling write actions for a non-active batch. Covered by
   `tests/zip.test.ts` (10, executed),
   the batch-upload block in `tests/screening-contracts.test.ts` (18 total, executed) and
   `tests/screening-batch.test.ts` (21, executed - it binds sockets).
@@ -976,15 +984,14 @@ Phase 12 additions (executed where the sandbox allowed it; see the note below):
   queued/running and distinguishes complete/partial/failed (and reports nothing for an empty
   batch), and the processor seam swaps in a stub while the default refuses to run with the
   documented message.
-- `apps/api/tests/screening-queue-flow.test.ts` (7, **written but not executed here**) — upload
+- `apps/api/tests/screening-queue-flow.test.ts` (6, **written but not executed here**) — upload
   → drain with a stub processor: a batch reaches `COMPLETED`, settles
   `unitPrice x completed` and releases the hold; a transient failure retries and then
   succeeds with `attempts: 2`; one failing candidate yields `PARTIALLY_COMPLETED` and charges
   only the successes (with retry/failure/completion events); an always-failing processor
   yields `FAILED` with zero charged and the full hold released; the _unavailable_ processor
   cannot mark anyone complete while leaving the wallet untouched; a redelivered candidate is
-  a no-op (same state, same credits, no new events); and cancelling a queued batch fails its
-  candidates, settles at zero and frees the hold.
+  a   no-op (same state, same credits, no new events).
 
 Phase 11 additions (executed where the sandbox allowed it; see the note below):
 
@@ -993,7 +1000,7 @@ Phase 11 additions (executed where the sandbox allowed it; see the note below):
   reported as `rejected` without failing the batch, too-many-entries / total-uncompressed-size /
   compression-ratio (zip bomb) / non-ZIP / truncated-archive rejections with the right error code,
   one oversized entry rejected per file, and the max-PDF-count ceiling.
-- `apps/api/tests/screening-contracts.test.ts` (18 total, **executed**) — the Phase 10 cases plus
+- `apps/api/tests/screening-contracts.test.ts` (17 total, **executed**) — the Phase 10 cases plus
   the batch block: a partial-success payload parses, the candidate wire format carries no `cvText`
   or `textHash`, an unknown rejection code and negative counters are rejected, an unknown candidate
   state is rejected, and `candidateNameFromFileName` derives a neutral label from the file name
@@ -1004,7 +1011,7 @@ Phase 11 additions (executed where the sandbox allowed it; see the note below):
 
 Phase 10 additions (executed where the sandbox allowed it; see the note below):
 
-- `apps/api/tests/screening-contracts.test.ts` (12, **executed**) — the service defaults equal the
+- `apps/api/tests/screening-contracts.test.ts` (11, **executed**) — the service defaults equal the
   shared `DEFAULT_RECRUITER_PREFERENCES` (drift guard), preference list caps, the all-or-nothing
   six-category weight rule (a partial map is rejected, total must be exactly 100), requirement
   defaults, the 1-40 requirement bounds, weight bounds, title/description minimums and the
@@ -1015,13 +1022,13 @@ Phase 10 additions (executed where the sandbox allowed it; see the note below):
   configuration, empty preference lists dropped while `portfolioImportance` is kept, document
   ordering (job description → CV → external evidence) with everything delimited last, and injection
   text staying inside the untrusted delimiter and out of the system role.
-- `apps/api/tests/screening-api.test.ts` (20, **written but not executed here**) — auth on every
+- `apps/api/tests/screening-api.test.ts` (19, **written but not executed here**) — auth on every
   route, defaults at version 0 without writing rows, versioned saves with immutable snapshots
   (newest first) and schema defaults, the preference-list cap, job creation with frozen versions
   and no credits reserved, requirement defaults and ordering, inherited vs overridden
   weights/notes, the `useRecruiterPreferences: false` opt-out, `STATE_CHANGED` events, all
-  validation failures, owner scoping for read/list/progress/cancel, single-use cancellation and
-  zeroed progress.
+  validation failures, owner scoping for read/list/progress, and zeroed progress. The session
+  cancellation endpoint and UI actions have since been removed.
 
 Phase 9 additions (executed where the sandbox allowed it; see the note below):
 
@@ -1233,8 +1240,9 @@ Puppeteer path is unverified.
     (67 tests) pass.
 16. **A screening session has sequential batches.** Every session starts with batch 1; after the
     active batch is terminal, `POST /screening/jobs/:jobId/batches` creates the next number. Upload,
-    progress and result operations target the active batch, and the additive migration maps all
-    existing sessions and candidates to batch 1.
+    progress and write operations target the active batch. Candidate and result reads default to
+    that batch but may select another batch belonging to the same session with `batchId`; the
+    additive migration maps all existing sessions and candidates to batch 1.
 17. **`screening_candidates` has no `sort_order` column.** Every candidate of a batch shares one
     `created_at` (PostgreSQL `now()` is transaction-stable), so `GET .../candidates` pages by
     `(file_name, id)`; the upload response preserves upload order. Add a `sort_order` column only if
@@ -1533,7 +1541,7 @@ dev:worker` plus one uploaded batch is enough.
     `GET /api/screening/jobs/:jobId/verification/estimate` (preflight: server-resolved
     `unitCredits`, eligible/already-verified/in-progress/no-link counts, total, balance and
     shortfall) and `POST /api/screening/jobs/:jobId/verification` (bulk). Eligibility is
-    server-side: `state === 'COMPLETED'`, `verificationStatus !== 'SUPPORTED'`, and at least one
+    server-side: `state === 'COMPLETED'`, `verificationStatus === 'NOT_CHECKED'`, and at least one
     fetchable (non-LinkedIn) link. All-or-nothing credit validation: the whole hold
     (`unitCredits x eligibleCount`) is reserved before the first fetch, so an unaffordable batch is
     answered `402` and starts nothing; the hold is settled once for the candidates actually
@@ -1610,15 +1618,24 @@ dev:worker` plus one uploaded batch is enough.
     Upload now stores the list and leaves the job `CREATED`; `POST /screening/jobs/:jobId/start`
     holds the credits and queues the batch. No schema change: `CREATED` with `totalCandidates > 0`
     means uploaded and waiting. **Verifikasi semua** is one button with two steps: it starts the
-    scoring first, and once candidates are completed it runs the bulk link check. The per-candidate
-    link button was removed from the web app; its API route remains. The job and results queries now
-    poll while a batch runs, which also fixes results staying stale after processing finished.
+    scoring first, and once candidates are completed it runs the bulk link check. The job and results
+    queries poll while a batch runs, which also fixes results staying stale after processing finished.
 73. **Screening counters and reports** (2026-11-05, fixed). Nothing ever wrote
     `completed_candidates`/`failed_candidates`, so finished batches showed 0. `finalizeJob` now
     stores them and job summaries read live candidate counts; rows finalised earlier keep 0 in the
     admin list. The report PDF gained a summary and ranking table and uses screen labels. The CSV is
     one row per candidate with a status and quote column per criterion, and neutralises spreadsheet
     formulas from CV text.
+74. **Graceful cancellation and per-CV verification actions** (2026-11-29). Bulk verification now
+    requires a unique `runId`; `POST /api/screening/jobs/:jobId/verification/cancel` marks only that
+    active run for cancellation. The current CV completes and persists before the sequential loop
+    stops, after which the single credit settlement charges only billable fetches and releases the
+    unused reservation. Its response reports `cancelled` and `remainingCount`, allowing the next
+    run to select only candidates still in `NOT_CHECKED`. The results UI polls the estimate while a
+    bulk request is active, disables duplicate actions, offers per-CV verification only for eligible
+    rows, and removes a row action after success. Cancellation state is process-local and matched by
+    job/run/user, so the cancel request must reach the same API instance as the bulk request. No
+    database migration was needed.
 
 ---
 

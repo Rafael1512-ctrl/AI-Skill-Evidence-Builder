@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
 import {
@@ -20,12 +20,14 @@ import {
   useScreeningResultsQuery,
   useScreeningReportsQuery,
   useUploadCandidatesMutation,
-  useCancelScreeningJobMutation,
   useCreateScreeningBatchMutation,
+  useCancelScreeningMutation,
+  useCancelBulkVerificationMutation,
   useExportScreeningReportMutation,
   useRefreshWhenScreeningFinishes,
   useStartScreeningMutation,
   useVerificationEstimateQuery,
+  useVerifyCandidateMutation,
   useVerifyAllCandidatesMutation,
   downloadBase64Report,
   isScreeningRunning,
@@ -38,6 +40,17 @@ const TERMINAL: readonly ScreeningJobState[] = [
   'FAILED',
   'CANCELLED',
 ];
+
+const BATCH_STATE_LABELS: Record<ScreeningJobState, string> = {
+  CREATED: 'Draf',
+  VALIDATING: 'Memvalidasi',
+  QUEUED: 'Dalam antrean',
+  PROCESSING: 'Diproses',
+  PARTIALLY_COMPLETED: 'Sebagian berhasil',
+  COMPLETED: 'Berhasil',
+  FAILED: 'Gagal',
+  CANCELLED: 'Dibatalkan',
+};
 
 const ELIGIBILITY_LABELS: Record<EligibilityStatus, string> = {
   HIGH_MATCH: 'Sesuai',
@@ -54,9 +67,20 @@ const STATUS_LABELS: Record<EvidenceStatus, string> = {
 
 /** Which step the confirmation dialog is asking about: scoring the batch, or checking links. */
 type ConfirmationTarget = 'start' | 'links';
+type ScoringCancellationSummary = {
+  completedCount: number;
+  totalCount: number;
+  remainingCount: number;
+  failedCount: number;
+  creditsRefunded: number;
+};
 
 /** One line summarising a bulk run: how many of the eligible candidates were actually billed. */
 function bulkVerificationNotice(result: BulkVerificationResult): string {
+  if (result.cancelled) {
+    const processedCount = result.eligibleCount - result.remainingCount;
+    return `Proses dihentikan: ${processedCount} dari ${result.eligibleCount} CV selesai. ${result.remainingCount} CV belum dinilai; kredit untuk sisa antrean dikembalikan otomatis. ${result.creditsCharged} kredit digunakan.`;
+  }
   if (result.eligibleCount === 0) {
     return 'Tidak ada kandidat yang perlu diverifikasi.';
   }
@@ -138,12 +162,29 @@ function CriterionRow({ criterion }: { criterion: CriterionResult }) {
 function CandidateCard({
   candidate,
   rank,
-  awaitingStart,
+  jobId,
+  showVerificationAction,
+  canVerify,
+  verificationRunning,
+  showScoringAction,
+  canScore,
+  scoringRunning,
+  onScore,
 }: {
   candidate: CandidateResult;
   rank: number;
-  awaitingStart: boolean;
+  jobId: string;
+  showVerificationAction: boolean;
+  canVerify: boolean;
+  verificationRunning: boolean;
+  showScoringAction: boolean;
+  canScore: boolean;
+  scoringRunning: boolean;
+  onScore: () => void;
 }) {
+  const verifyCandidate = useVerifyCandidateMutation(jobId);
+  const [verified, setVerified] = useState(false);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
   const rating = candidate.score === null ? 'belum dinilai' : `${candidate.score}/100`;
   const externalEvidence = [...candidate.githubEvidence, ...candidate.portfolioEvidence];
 
@@ -156,16 +197,52 @@ function CandidateCard({
           </span>
           <span className="text-xs text-[var(--color-content-muted)]">
             {candidate.fileName} ·{' '}
-            {awaitingStart
-              ? 'menunggu verifikasi'
-              : `${candidate.processingStatus} · verifikasi ${candidate.verificationStatus}`}
+            {candidate.processingStatus === 'QUEUED'
+              ? 'menunggu penilaian'
+              : candidate.processingStatus.toLowerCase()}{' '}
+            · verifikasi{' '}
+            {candidate.verificationStatus}
           </span>
         </div>
         <div className="flex items-center gap-3">
           <span className="font-semibold">{rating}</span>
           <EligibilityBadge status={candidate.eligibilityStatus} />
+          {showScoringAction ? (
+            <button
+              type="button"
+              className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+              disabled={!canScore || scoringRunning}
+              title={!canScore ? 'CV ini belum dapat dinilai.' : undefined}
+              onClick={onScore}
+            >
+              {candidate.processingStatus === 'PROCESSING' ? 'Sedang dinilai…' : 'Verifikasi CV'}
+            </button>
+          ) : null}
+          {showVerificationAction && !verified ? (
+            <button
+              type="button"
+              className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+              disabled={!canVerify || verificationRunning || verifyCandidate.isPending || scoringRunning}
+              title={!canVerify ? 'Verifikasi belum tersedia untuk CV ini.' : undefined}
+              onClick={() => {
+                setVerificationError(null);
+                verifyCandidate.mutate(candidate.candidateId, {
+                  onSuccess: () => setVerified(true),
+                  onError: (error) => setVerificationError(error.message),
+                });
+              }}
+            >
+              {verifyCandidate.isPending ? 'Memverifikasi…' : 'Verifikasi Tautan'}
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {verificationError ? (
+        <p role="alert" className="px-4 pb-2 text-xs text-red-600">
+          {verificationError}
+        </p>
+      ) : null}
 
       {candidate.failureReason ? (
         <p className="px-4 pb-2 text-xs text-red-600">{candidate.failureReason}</p>
@@ -229,31 +306,99 @@ export function ScreeningJobPage() {
   const { jobId } = useParams<{ jobId: string }>();
   const job = useScreeningJobQuery(jobId);
   const detail = job.data?.job;
-  const progress = useScreeningProgressQuery(detail);
-  const running = isScreeningRunning(detail?.state);
+  const [selectedBatchId, setSelectedBatchId] = useState<string | undefined>();
+  const selectedBatch =
+    detail?.batches.find((batch) => batch.id === selectedBatchId) ??
+    detail?.batches.find((batch) => batch.id === detail.currentBatchId) ??
+    detail?.batches[0];
+  const viewingCurrentBatch = selectedBatch?.id === detail?.currentBatchId;
+  const progress = useScreeningProgressQuery(viewingCurrentBatch ? detail : undefined);
+  const running = viewingCurrentBatch && isScreeningRunning(detail?.state);
+  const start = useStartScreeningMutation(jobId ?? '');
+  const cancelScoring = useCancelScreeningMutation(jobId ?? '');
+  const verifyAll = useVerifyAllCandidatesMutation(jobId ?? '');
+  const cancelBulkVerification = useCancelBulkVerificationMutation(jobId ?? '');
   const results = useScreeningResultsQuery(
     jobId,
-    Boolean(detail) && (detail?.totalCandidates ?? 0) > 0,
-    running,
+    selectedBatch?.id,
+    Boolean(selectedBatch),
+    running || start.isPending || verifyAll.isPending,
   );
   useRefreshWhenScreeningFinishes(jobId, running);
   const reports = useScreeningReportsQuery(jobId);
   const upload = useUploadCandidatesMutation(jobId ?? '');
   const createBatch = useCreateScreeningBatchMutation(jobId ?? '');
-  const cancel = useCancelScreeningJobMutation(jobId ?? '');
   const exportReport = useExportScreeningReportMutation(jobId ?? '');
-  const start = useStartScreeningMutation(jobId ?? '');
-  const verifyAll = useVerifyAllCandidatesMutation(jobId ?? '');
   const pricing = usePricingQuery();
   const wallet = useWalletQuery();
   const verificationEstimate = useVerificationEstimateQuery(
     jobId,
-    Boolean(detail) && (detail?.totalCandidates ?? 0) > 0,
+    Boolean(viewingCurrentBatch && detail && detail.totalCandidates > 0),
+    verifyAll.isPending,
   );
 
   const [files, setFiles] = useState<File[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationTarget | null>(null);
+  const [activeBulkRunId, setActiveBulkRunId] = useState<string | null>(null);
+  const [activeScoringRunId, setActiveScoringRunId] = useState<string | null>(null);
+  const [activeScoringRunIsBulk, setActiveScoringRunIsBulk] = useState(false);
+  const [scoringRunObserved, setScoringRunObserved] = useState(false);
+  const [scoringRunBaseline, setScoringRunBaseline] = useState<{
+    creditsCharged: number;
+    creditsReserved: number;
+    queuedCandidates: number;
+    failedCandidates: number;
+  } | null>(null);
+  const [cancellationSummary, setCancellationSummary] =
+    useState<ScoringCancellationSummary | null>(null);
+  const [cancelRequested, setCancelRequested] = useState(false);
+
+  useEffect(() => {
+    if (activeScoringRunId && running) {
+      setScoringRunObserved(true);
+    } else if (
+      activeScoringRunId &&
+      !start.isPending &&
+      (scoringRunObserved || (detail !== undefined && TERMINAL.includes(detail.state)))
+    ) {
+      if (cancelRequested && activeScoringRunIsBulk && detail && scoringRunBaseline) {
+        const chargedDuringRun = Math.max(
+          0,
+          detail.creditsCharged - scoringRunBaseline.creditsCharged,
+        );
+        const creditsRefunded = Math.max(
+          0,
+          scoringRunBaseline.creditsReserved - chargedDuringRun,
+        );
+        const remainingCount = detail.queuedCandidates;
+        setCancellationSummary({
+          completedCount: detail.completedCandidates,
+          totalCount: detail.totalCandidates,
+          remainingCount,
+          failedCount: Math.max(
+            0,
+            detail.failedCandidates - scoringRunBaseline.failedCandidates,
+          ),
+          creditsRefunded,
+        });
+      }
+      setActiveScoringRunId(null);
+      setActiveScoringRunIsBulk(false);
+      setScoringRunObserved(false);
+      setScoringRunBaseline(null);
+      setCancelRequested(false);
+    }
+  }, [
+    activeScoringRunId,
+    activeScoringRunIsBulk,
+    cancelRequested,
+    detail,
+    running,
+    scoringRunBaseline,
+    scoringRunObserved,
+    start.isPending,
+  ]);
 
   if (job.isPending) {
     return <div className="max-w-4xl text-sm">Memuat sesi…</div>;
@@ -268,11 +413,12 @@ export function ScreeningJobPage() {
     );
   }
   if (!detail) return null;
+  const loadedDetail = detail;
 
-  const finished = TERMINAL.includes(detail.state);
+  const finished = viewingCurrentBatch && TERMINAL.includes(detail.state);
   const batch = upload.data;
-  // Uploaded but not started: the list is visible, nothing has run and no credit is held.
-  const awaitingStart = detail.state === 'CREATED' && detail.totalCandidates > 0;
+  const awaitingStart =
+    viewingCurrentBatch && detail.state === 'CREATED' && detail.queuedCandidates > 0;
 
   // The price is read from the centralized pricing service (admin overrides included), never
   // duplicated here. `available` drops the credits already held by an active reservation.
@@ -281,13 +427,16 @@ export function ScreeningJobPage() {
   const screeningUnitCredits =
     pricing.data?.find((item) => item.feature === 'HRD_SCREEN_PER_CV')?.credits ?? null;
   const screeningTotalCredits =
-    screeningUnitCredits === null ? null : screeningUnitCredits * detail.totalCandidates;
+    screeningUnitCredits === null ? null : screeningUnitCredits * detail.queuedCandidates;
   const availableCredits = wallet.data?.available ?? null;
   const insufficientToStart =
     screeningTotalCredits !== null &&
     availableCredits !== null &&
     availableCredits < screeningTotalCredits;
   const estimate = verificationEstimate.data;
+  const eligibleCandidateIds = new Set(
+    estimate?.candidates.map((candidate) => candidate.candidateId),
+  );
   const insufficientForOne =
     unitCredits !== null && availableCredits !== null && availableCredits < unitCredits;
   const bulkBlocked =
@@ -295,9 +444,55 @@ export function ScreeningJobPage() {
     estimate.disabled ||
     estimate.eligibleCount === 0 ||
     !estimate.sufficient;
-  const verifyAllDisabled = awaitingStart
-    ? screeningTotalCredits === null || insufficientToStart || start.isPending
-    : bulkBlocked || verifyAll.isPending || detail.totalCandidates === 0;
+  const verifyAllDisabled =
+    !viewingCurrentBatch ||
+    running ||
+    (awaitingStart
+      ? screeningTotalCredits === null || insufficientToStart || start.isPending
+      : bulkBlocked || verifyAll.isPending || detail.totalCandidates === 0);
+
+  function startScoring(candidateId?: string, isBulk = false): void {
+    const runId = globalThis.crypto.randomUUID();
+    setCancellationSummary(null);
+    setActiveScoringRunId(runId);
+    setActiveScoringRunIsBulk(isBulk);
+    setScoringRunObserved(false);
+    setScoringRunBaseline({
+      creditsCharged: loadedDetail.creditsCharged,
+      creditsReserved: 0,
+      queuedCandidates: candidateId ? 1 : loadedDetail.queuedCandidates,
+      failedCandidates: loadedDetail.failedCandidates,
+    });
+    setCancelRequested(false);
+    start.mutate(
+      { runId, ...(candidateId ? { candidateId } : {}) },
+      {
+        onSuccess: (startedJob) => {
+          setScoringRunBaseline((baseline) =>
+            baseline ? { ...baseline, creditsReserved: startedJob.creditsReserved } : baseline,
+          );
+          setNotice(
+            candidateId
+              ? 'Penilaian CV dimulai. Hasil akan muncul setelah selesai.'
+              : 'Penilaian CV dimulai. Hasil akan muncul di daftar kandidat.',
+          );
+          if (!isScreeningRunning(startedJob.state)) {
+            setActiveScoringRunId(null);
+            setActiveScoringRunIsBulk(false);
+            setScoringRunObserved(false);
+            setScoringRunBaseline(null);
+          }
+        },
+        onError: (error) => {
+          setActiveScoringRunId(null);
+          setActiveScoringRunIsBulk(false);
+          setScoringRunObserved(false);
+          setScoringRunBaseline(null);
+          setNotice(error.message);
+        },
+      },
+    );
+  }
 
   async function handleExport(format: 'CSV' | 'PDF'): Promise<void> {
     setNotice(null);
@@ -312,26 +507,63 @@ export function ScreeningJobPage() {
 
   function confirmVerification(): void {
     if (confirmation === 'start') {
-      start.mutate(undefined, {
-        onSuccess: () => {
-          setConfirmation(null);
-          setNotice('Verifikasi dimulai. Hasil akan muncul di daftar kandidat.');
-        },
-        onError: (error) => {
-          setConfirmation(null);
-          setNotice(error.message);
-        },
-      });
+      setConfirmation(null);
+      startScoring(undefined, true);
       return;
     }
 
-    verifyAll.mutate(undefined, {
+    const runId = globalThis.crypto.randomUUID();
+    setActiveBulkRunId(runId);
+    setCancelRequested(false);
+    setConfirmation(null);
+    verifyAll.mutate(runId, {
       onSuccess: (result) => {
-        setConfirmation(null);
         setNotice(bulkVerificationNotice(result));
       },
       onError: (error) => {
-        setConfirmation(null);
+        setNotice(error.message);
+      },
+      onSettled: () => {
+        setActiveBulkRunId(null);
+        setCancelRequested(false);
+      },
+    });
+  }
+
+  function requestScoringCancellation(): void {
+    if (!activeScoringRunId || !activeScoringRunIsBulk || cancelRequested) return;
+
+    setCancelRequested(true);
+    cancelScoring.mutate(activeScoringRunId, {
+      onSuccess: (result) => {
+        if (result.requested) {
+          setNotice('Pembatalan diminta. Menunggu CV aktif selesai dinilai…');
+        } else {
+          setCancelRequested(false);
+          setNotice('Proses penilaian sudah selesai.');
+        }
+      },
+      onError: (error) => {
+        setCancelRequested(false);
+        setNotice(error.message);
+      },
+    });
+  }
+
+  function requestBulkCancellation(): void {
+    if (!activeBulkRunId || cancelRequested) return;
+
+    setCancelRequested(true);
+    cancelBulkVerification.mutate(activeBulkRunId, {
+      onSuccess: (result) => {
+        setNotice(
+          result.requested
+            ? 'Pembatalan diminta. CV yang sedang diproses akan dituntaskan terlebih dahulu.'
+            : 'Proses verifikasi sudah selesai.',
+        );
+      },
+      onError: (error) => {
+        setCancelRequested(false);
         setNotice(error.message);
       },
     });
@@ -345,9 +577,13 @@ export function ScreeningJobPage() {
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{detail.title}</h1>
-          <ScreeningStateBadge state={detail.state} />
+          {viewingCurrentBatch ? (
+            <ScreeningStateBadge state={detail.state} batchNumber={detail.currentBatchNumber} />
+          ) : null}
         </div>
-        <p className="text-sm font-medium">Batch {detail.currentBatchNumber}</p>
+        {selectedBatch ? (
+          <p className="text-sm font-medium">Detail batch {selectedBatch.batchNumber}</p>
+        ) : null}
         <p className="text-sm text-[var(--color-content-muted)]">{detail.description}</p>
         <p className="text-xs text-[var(--color-content-muted)]">
           Konfigurasi skor {detail.scoringConfigurationVersion} · versi preferensi{' '}
@@ -355,32 +591,72 @@ export function ScreeningJobPage() {
         </p>
       </header>
 
-      <section className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5">
-        <h2 className="font-medium">Progres</h2>
-        {awaitingStart ? (
-          <p className="mt-2 text-sm text-[var(--color-content-muted)]">
-            {detail.totalCandidates} CV siap. Tekan Verifikasi semua untuk mulai menilai kandidat.
-          </p>
-        ) : progress.data ? (
-          <>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--color-border-subtle)]">
-              <div
-                className="h-full bg-[var(--color-brand)]"
-                style={{ width: `${progress.data.progress.percent}%` }}
-              />
-            </div>
-            <p className="mt-2 text-sm text-[var(--color-content-muted)]">
-              {progress.data.progress.completed} selesai · {progress.data.progress.failed} gagal ·{' '}
-              {progress.data.progress.queued} antre · {progress.data.progress.processing} diproses
-              {progress.data.progress.partialSuccess ? ' · selesai sebagian' : ''}
-            </p>
-          </>
-        ) : (
-          <p className="mt-2 text-sm">Belum ada progres.</p>
-        )}
+      <section
+        aria-labelledby="screening-batch-history-heading"
+        className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5"
+      >
+        <h2 id="screening-batch-history-heading" className="font-medium">
+          Riwayat batch
+        </h2>
+        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+          {[...detail.batches]
+            .sort((left, right) => left.batchNumber - right.batchNumber)
+            .map((batchOption) => (
+              <li key={batchOption.id}>
+                <button
+                  type="button"
+                  aria-pressed={selectedBatch?.id === batchOption.id}
+                  disabled={verifyAll.isPending || start.isPending || running}
+                  onClick={() => setSelectedBatchId(batchOption.id)}
+                  className="flex w-full flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] p-3 text-left hover:border-[var(--color-brand)] aria-pressed:border-[var(--color-brand)]"
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">
+                      Batch {batchOption.batchNumber}
+                      {batchOption.id === detail.currentBatchId ? ' · aktif' : ''}
+                    </span>
+                    <span className="rounded-full border border-[var(--color-border-subtle)] px-2 py-0.5 text-xs">
+                      {BATCH_STATE_LABELS[batchOption.state]}
+                    </span>
+                  </span>
+                  <span className="text-xs text-[var(--color-content-muted)]">
+                    {batchOption.totalCandidates} kandidat · {batchOption.completedCandidates}{' '}
+                    berhasil · {batchOption.failedCandidates} gagal
+                  </span>
+                </button>
+              </li>
+            ))}
+        </ul>
       </section>
 
-      {detail.totalCandidates === 0 ? (
+      {viewingCurrentBatch ? (
+        <section className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5">
+          <h2 className="font-medium">Progres</h2>
+          {awaitingStart ? (
+            <p className="mt-2 text-sm text-[var(--color-content-muted)]">
+              {detail.queuedCandidates} CV siap dinilai. Tekan Verifikasi semua untuk memproses antrean.
+            </p>
+          ) : progress.data ? (
+            <>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--color-border-subtle)]">
+                <div
+                  className="h-full bg-[var(--color-brand)]"
+                  style={{ width: `${progress.data.progress.percent}%` }}
+                />
+              </div>
+              <p className="mt-2 text-sm text-[var(--color-content-muted)]">
+                {progress.data.progress.completed} selesai · {progress.data.progress.failed} gagal ·{' '}
+                {progress.data.progress.queued} antre · {progress.data.progress.processing} diproses
+                {progress.data.progress.partialSuccess ? ' · selesai sebagian' : ''}
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-sm">Belum ada progres.</p>
+          )}
+        </section>
+      ) : null}
+
+      {viewingCurrentBatch && detail.totalCandidates === 0 ? (
         <section className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5">
           <h2 className="font-medium">Unggah batch CV</h2>
           <p className="mt-1 text-sm text-[var(--color-content-muted)]">
@@ -428,106 +704,138 @@ export function ScreeningJobPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-medium">Hasil</h2>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-              disabled={verifyAllDisabled}
-              onClick={() => setConfirmation(awaitingStart ? 'start' : 'links')}
-            >
-              {verifyAll.isPending || start.isPending ? 'Memverifikasi…' : 'Verifikasi semua'}
-            </button>
-            <button
-              type="button"
-              className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-              disabled={exportReport.isPending || detail.totalCandidates === 0 || awaitingStart}
-              onClick={() => void handleExport('CSV')}
-            >
-              Ekspor CSV
-            </button>
-            <button
-              type="button"
-              className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-              disabled={exportReport.isPending || detail.totalCandidates === 0 || awaitingStart}
-              onClick={() => void handleExport('PDF')}
-            >
-              Ekspor PDF
-            </button>
-            {finished && detail.totalCandidates > 0 ? (
-              <button
-                type="button"
-                className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-                disabled={createBatch.isPending}
-                onClick={() =>
-                  createBatch.mutate(undefined, {
-                    onSuccess: (nextJob) => {
-                      upload.reset();
-                      setFiles([]);
-                      setNotice(`Batch ${nextJob.currentBatchNumber} siap diisi.`);
-                    },
-                    onError: (error) => setNotice(error.message),
-                  })
-                }
-              >
-                {createBatch.isPending ? 'Membuat batch…' : 'Tambah Batch Baru'}
-              </button>
-            ) : null}
-            {!finished ? (
-              <button
-                type="button"
-                className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium"
-                disabled={cancel.isPending}
-                onClick={() => cancel.mutate()}
-              >
-                Batalkan
-              </button>
+            {viewingCurrentBatch ? (
+              <>
+                <button
+                  type="button"
+                  className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                  disabled={verifyAllDisabled}
+                  onClick={() => setConfirmation(awaitingStart ? 'start' : 'links')}
+                >
+                  {cancelRequested && (activeScoringRunId || activeBulkRunId)
+                    ? 'Menyelesaikan CV Aktif…'
+                    : running
+                      ? 'Sedang Menilai CV…'
+                      : verifyAll.isPending
+                      ? 'Sedang Proses Menilai…'
+                      : start.isPending
+                        ? 'Memulai Penilaian…'
+                        : 'Verifikasi semua'}
+                </button>
+                {running && activeScoringRunId && activeScoringRunIsBulk ? (
+                  <button
+                    type="button"
+                    className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                    disabled={cancelRequested || cancelScoring.isPending}
+                    onClick={requestScoringCancellation}
+                  >
+                    {cancelRequested || cancelScoring.isPending
+                      ? 'Menunggu CV Aktif Selesai…'
+                      : 'Batalkan Proses Nilai'}
+                  </button>
+                ) : null}
+                {verifyAll.isPending && activeBulkRunId ? (
+                  <button
+                    type="button"
+                    className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                    disabled={cancelRequested || cancelBulkVerification.isPending}
+                    onClick={requestBulkCancellation}
+                  >
+                    {cancelRequested || cancelBulkVerification.isPending
+                      ? 'Menunggu CV Aktif Selesai…'
+                      : 'Batalkan Proses Nilai'}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                  disabled={exportReport.isPending || detail.totalCandidates === 0 || awaitingStart}
+                  onClick={() => void handleExport('CSV')}
+                >
+                  Ekspor CSV
+                </button>
+                <button
+                  type="button"
+                  className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                  disabled={exportReport.isPending || detail.totalCandidates === 0 || awaitingStart}
+                  onClick={() => void handleExport('PDF')}
+                >
+                  Ekspor PDF
+                </button>
+                {finished && detail.totalCandidates > 0 ? (
+                  <button
+                    type="button"
+                    className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                    disabled={createBatch.isPending || verifyAll.isPending}
+                    onClick={() =>
+                      createBatch.mutate(undefined, {
+                        onSuccess: (nextJob) => {
+                          upload.reset();
+                          setFiles([]);
+                          setSelectedBatchId(nextJob.currentBatchId);
+                          setNotice(`Batch ${nextJob.currentBatchNumber} siap diisi.`);
+                        },
+                        onError: (error) => setNotice(error.message),
+                      })
+                    }
+                  >
+                    {createBatch.isPending ? 'Membuat batch…' : 'Tambah Batch Baru'}
+                  </button>
+                ) : null}
+              </>
             ) : null}
           </div>
         </div>
 
-        {awaitingStart && screeningTotalCredits !== null ? (
+        {viewingCurrentBatch && awaitingStart && screeningTotalCredits !== null ? (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-content-muted)]">
             <span>Penilaian CV: {screeningUnitCredits} kredit/CV</span>
             {availableCredits !== null ? <span>Saldo: {availableCredits} kredit</span> : null}
             <span>
-              {detail.totalCandidates} CV · total {screeningTotalCredits} kredit
+              {detail.queuedCandidates} CV · total {screeningTotalCredits} kredit
             </span>
           </p>
         ) : null}
 
-        {awaitingStart && insufficientToStart ? (
+        {viewingCurrentBatch && awaitingStart && insufficientToStart ? (
           <p role="alert" className="text-sm text-red-600">
             Kredit tidak cukup: butuh {screeningTotalCredits} kredit, tersedia {availableCredits}{' '}
             kredit.
           </p>
         ) : null}
 
-        {!awaitingStart && unitCredits !== null ? (
+        {viewingCurrentBatch && !awaitingStart && unitCredits !== null ? (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-content-muted)]">
             <span>Verifikasi tautan: {unitCredits} kredit/kandidat</span>
             {availableCredits !== null ? <span>Saldo: {availableCredits} kredit</span> : null}
             {estimate ? (
               <span>
-                {estimate.eligibleCount} kandidat belum diverifikasi · total {estimate.totalCredits}{' '}
+                {estimate.eligibleCount} kandidat belum dinilai · total {estimate.totalCredits}{' '}
                 kredit
               </span>
             ) : null}
           </p>
         ) : null}
 
-        {!awaitingStart && estimate && estimate.eligibleCount > 0 && !estimate.sufficient ? (
+        {viewingCurrentBatch &&
+        !awaitingStart &&
+        estimate &&
+        estimate.eligibleCount > 0 &&
+        !estimate.sufficient ? (
           <p role="alert" className="text-sm text-red-600">
             Kredit tidak cukup: butuh {estimate.totalCredits} kredit, tersedia {estimate.available}{' '}
             kredit.
           </p>
         ) : null}
 
-        {estimate?.disabled ? (
+        {viewingCurrentBatch && estimate?.disabled ? (
           <p className="text-sm text-[var(--color-content-muted)]">
             Verifikasi bukti sedang dinonaktifkan.
           </p>
         ) : null}
 
-        {!awaitingStart &&
+        {viewingCurrentBatch &&
+        !awaitingStart &&
         insufficientForOne &&
         (estimate === undefined || estimate.eligibleCount === 0) ? (
           <p role="alert" className="text-sm text-red-600">
@@ -548,7 +856,7 @@ export function ScreeningJobPage() {
           </p>
         ) : null}
 
-        {detail.totalCandidates === 0 ? (
+        {viewingCurrentBatch && detail.totalCandidates === 0 ? (
           <p className="text-sm text-[var(--color-content-muted)]">
             Belum ada kandidat yang diunggah.
           </p>
@@ -563,7 +871,32 @@ export function ScreeningJobPage() {
                 key={candidate.candidateId}
                 candidate={candidate}
                 rank={index + 1}
-                awaitingStart={awaitingStart}
+                jobId={jobId ?? ''}
+                showVerificationAction={
+                  viewingCurrentBatch &&
+                  candidate.processingStatus === 'COMPLETED' &&
+                  candidate.verificationStatus === 'NOT_CHECKED'
+                }
+                canVerify={
+                  estimate !== undefined &&
+                  !estimate.disabled &&
+                  estimate.available >= estimate.unitCredits &&
+                  eligibleCandidateIds.has(candidate.candidateId)
+                }
+                verificationRunning={verifyAll.isPending || running}
+                showScoringAction={
+                  viewingCurrentBatch &&
+                  ['QUEUED', 'PROCESSING'].includes(candidate.processingStatus)
+                }
+                canScore={
+                  detail.state === 'CREATED' &&
+                  !running &&
+                  screeningUnitCredits !== null &&
+                  availableCredits !== null &&
+                  availableCredits >= screeningUnitCredits
+                }
+                scoringRunning={running || start.isPending}
+                onScore={() => startScoring(candidate.candidateId)}
               />
             ))}
           </ul>
@@ -592,7 +925,7 @@ export function ScreeningJobPage() {
       {confirmation ? (
         <ConfirmDialog
           open
-          title={confirmation === 'start' ? 'Mulai verifikasi' : 'Konfirmasi verifikasi semua'}
+          title={confirmation === 'start' ? 'Mulai penilaian CV' : 'Konfirmasi verifikasi semua'}
           confirmLabel="Lanjutkan"
           busy={verifyAll.isPending || start.isPending}
           confirmDisabled={confirmation === 'start' ? verifyAllDisabled : bulkBlocked}
@@ -601,7 +934,7 @@ export function ScreeningJobPage() {
         >
           {confirmation === 'start' && screeningTotalCredits !== null ? (
             <>
-              <p>{detail.totalCandidates} CV akan dinilai oleh AI</p>
+              <p>{detail.queuedCandidates} CV akan dinilai oleh AI</p>
               <p>Biaya: {screeningUnitCredits} kredit/CV</p>
               <p className="font-medium">Total: {screeningTotalCredits} kredit</p>
               <p>CV yang gagal diproses tidak ditagihkan. Lanjutkan?</p>
@@ -611,7 +944,7 @@ export function ScreeningJobPage() {
 
           {confirmation === 'links' && estimate ? (
             <>
-              <p>{estimate.eligibleCount} kandidat belum diverifikasi</p>
+              <p>{estimate.eligibleCount} kandidat belum dinilai</p>
               <p>Biaya: {estimate.unitCredits} kredit/kandidat</p>
               <p className="font-medium">Total: {estimate.totalCredits} kredit</p>
               <p>
@@ -622,6 +955,45 @@ export function ScreeningJobPage() {
             </>
           ) : null}
         </ConfirmDialog>
+      ) : null}
+      {cancellationSummary ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="screening-cancellation-summary-title"
+            className="w-full max-w-md rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5 shadow-lg"
+          >
+            <h2 id="screening-cancellation-summary-title" className="text-lg font-semibold">
+              Ringkasan pembatalan
+            </h2>
+            <div className="mt-2 flex flex-col gap-2 text-sm">
+              <p>
+                Berhasil dinilai: {cancellationSummary.completedCount} dari{' '}
+                {cancellationSummary.totalCount} CV.
+              </p>
+              <p>Belum diproses: {cancellationSummary.remainingCount} CV.</p>
+              <p>
+                Saldo dikembalikan: {cancellationSummary.creditsRefunded} kredit.
+              </p>
+              {cancellationSummary.failedCount > 0 ? (
+                <p>
+                  {cancellationSummary.failedCount} CV gagal dinilai dan kreditnya juga
+                  dikembalikan.
+                </p>
+              ) : null}
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                className="rounded-lg bg-[var(--color-brand)] px-3 py-1.5 text-sm font-medium text-white"
+                onClick={() => setCancellationSummary(null)}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );
