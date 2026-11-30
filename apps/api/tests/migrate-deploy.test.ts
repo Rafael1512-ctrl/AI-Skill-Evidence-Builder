@@ -99,6 +99,8 @@ describe('prisma migrate deploy', () => {
     expect(result.stdout).toContain('20260926000000_init');
     expect(result.stdout).toContain('20261105000000_async_cv_processing');
     expect(result.stdout).toContain('20261129000000_screening_batches');
+    expect(result.stdout).toContain('20261130000000_testimonial_categories');
+    expect(result.stdout).toContain('20261130010000_testimonial_feature_limit');
     expect(result.stdout).toContain('All migrations have been successfully applied');
   });
 
@@ -107,7 +109,7 @@ describe('prisma migrate deploy', () => {
       'select migration_name, finished_at is not null as applied from _prisma_migrations',
     );
 
-    expect(applied.rows).toHaveLength(4);
+    expect(applied.rows).toHaveLength(5);
     expect(applied.rows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ migration_name: '20260926000000_init', applied: true }),
@@ -121,6 +123,10 @@ describe('prisma migrate deploy', () => {
         }),
         expect.objectContaining({
           migration_name: '20261130000000_testimonial_categories',
+          applied: true,
+        }),
+        expect.objectContaining({
+          migration_name: '20261130010000_testimonial_feature_limit',
           applied: true,
         }),
       ]),

@@ -10,15 +10,15 @@
 
 ## 1. Engine and tooling
 
-| Concern            | Decision                                                                |
-| ------------------ | ----------------------------------------------------------------------- |
-| Engine             | PostgreSQL (Supabase in production, PGlite/PostgreSQL in tests)         |
-| ORM                | Prisma 7 with the `@prisma/adapter-pg` driver adapter                   |
-| Schema file        | `apps/api/prisma/schema.prisma`                                         |
-| Generated client   | `apps/api/src/generated/prisma` (git-ignored, rebuilt by `npm run gen`) |
-| Connection config  | `apps/api/prisma.config.ts` (Prisma 7 moved URLs out of the schema)     |
-| Migrations         | `apps/api/prisma/migrations/<timestamp>_<name>/migration.sql`           |
-| Current migrations | `20260926000000_init`, `20261105000000_async_cv_processing`, `20261129000000_screening_batches`, `20261130000000_testimonial_categories` |
+| Concern            | Decision                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Engine             | PostgreSQL (Supabase in production, PGlite/PostgreSQL in tests)                                                                                                                      |
+| ORM                | Prisma 7 with the `@prisma/adapter-pg` driver adapter                                                                                                                                |
+| Schema file        | `apps/api/prisma/schema.prisma`                                                                                                                                                      |
+| Generated client   | `apps/api/src/generated/prisma` (git-ignored, rebuilt by `npm run gen`)                                                                                                              |
+| Connection config  | `apps/api/prisma.config.ts` (Prisma 7 moved URLs out of the schema)                                                                                                                  |
+| Migrations         | `apps/api/prisma/migrations/<timestamp>_<name>/migration.sql`                                                                                                                        |
+| Current migrations | `20260926000000_init`, `20261105000000_async_cv_processing`, `20261129000000_screening_batches`, `20261130000000_testimonial_categories`, `20261130010000_testimonial_feature_limit` |
 
 No environment has ever been deployed, so the `prompt_version` columns added in Phases 6
 and 7 were folded into `20260926000000_init` rather than added as separate migration
@@ -125,19 +125,19 @@ COMPLETED|FAILED`; `reservation_id` is unique and `cv_analyses.audit_job_id` is 
 
 ### Recruiter screening
 
-| Model                         | Table                            | Purpose                                                                                                                 |
-| ----------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `RecruiterPreference`         | `recruiter_preferences`          | Current structured preferences for a recruiter + monotonic `version`.                                                   |
-| `RecruiterPreferenceVersion`  | `recruiter_preference_versions`  | Immutable snapshot per version, so old results stay reproducible.                                                       |
-| `ScreeningJob`                | `screening_jobs`                 | A screening session, its frozen configuration versions and active-batch progress/credit totals.                         |
+| Model                         | Table                            | Purpose                                                                                                                  |
+| ----------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `RecruiterPreference`         | `recruiter_preferences`          | Current structured preferences for a recruiter + monotonic `version`.                                                    |
+| `RecruiterPreferenceVersion`  | `recruiter_preference_versions`  | Immutable snapshot per version, so old results stay reproducible.                                                        |
+| `ScreeningJob`                | `screening_jobs`                 | A screening session, its frozen configuration versions and active-batch progress/credit totals.                          |
 | `ScreeningBatch`              | `screening_batches`              | Sequential batches belonging to one screening session.                                                                   |
-| `ScreeningRequirement`        | `screening_requirements`         | One criterion: text, category, `REQUIRED`/`PREFERRED`/`BONUS`, weight, `hard_requirement`.                              |
-| `ScreeningCandidate`          | `screening_candidates`           | One CV in a batch: extracted text, state, score, eligibility, structured analysis.                                      |
+| `ScreeningRequirement`        | `screening_requirements`         | One criterion: text, category, `REQUIRED`/`PREFERRED`/`BONUS`, weight, `hard_requirement`.                               |
+| `ScreeningCandidate`          | `screening_candidates`           | One CV in a batch: extracted text, state, score, eligibility, structured analysis.                                       |
 | `ScreeningCriterionResult`    | `screening_criterion_results`    | Per candidate Ã— requirement outcome: evidence status, verification status, confidence, earned score, normalised weight. |
-| `EvidenceItem`                | `evidence_items`                 | Short quote + source + optional page/URL supporting a criterion result.                                                 |
-| `IntegrationEvidenceSnapshot` | `integration_evidence_snapshots` | Cached GitHub / portfolio / self-reported-LinkedIn evidence for a user profile.                                         |
-| `GeneratedReport`             | `generated_reports`              | Exported screening report metadata (PDF/CSV), hash and optional storage path.                                           |
-| `ScreeningJobEvent`           | `screening_job_events`           | Append-only progress/error log for a job (feeds admin "failed jobs").                                                   |
+| `EvidenceItem`                | `evidence_items`                 | Short quote + source + optional page/URL supporting a criterion result.                                                  |
+| `IntegrationEvidenceSnapshot` | `integration_evidence_snapshots` | Cached GitHub / portfolio / self-reported-LinkedIn evidence for a user profile.                                          |
+| `GeneratedReport`             | `generated_reports`              | Exported screening report metadata (PDF/CSV), hash and optional storage path.                                            |
+| `ScreeningJobEvent`           | `screening_job_events`           | Append-only progress/error log for a job (feeds admin "failed jobs").                                                    |
 
 Key details:
 
@@ -374,6 +374,20 @@ Key details:
   `SELECT user_id, enhancement_id, count(*) FROM testimonials WHERE enhancement_id IS NOT NULL
 GROUP BY 1, 2 HAVING count(*) > 1;` and resolve duplicates by hand; the migration deletes nothing.
 
+#### Testimonial feature limits (migration `20261130010000_testimonial_feature_limit`)
+
+- **Three lifetime testimonials per account per feature.** `AUDIT` and `ENHANCEMENT` have separate
+  allowances. This is not a daily reset. `PENDING`, `APPROVED` and `REJECTED` rows all count.
+- **Database enforcement.** An `AFTER INSERT` trigger uses a transaction-scoped advisory lock for
+  one `(user_id, category)` pair, counts the rows and rolls the insert back when the fourth row
+  would be created. Advisory locks make concurrent inserts serialise, while `AFTER INSERT` lets
+  the existing source unique indexes report a duplicate source before the feature-limit trigger.
+- **Existing rows are preserved.** Accounts already above three keep their reviews and cannot add
+  another for that feature. No rows are deleted or re-labelled.
+- **API contract.** The trigger failure becomes `409` with
+  `details.reason = "TESTIMONIAL_FEATURE_LIMIT_REACHED"`. The source-status endpoint also returns
+  the used/limit/remaining counters so the UI can hide the form before submission.
+
 #### Admin reporting (Phase 18)
 
 - **No migration was needed.** Everything the console reports is derived from existing tables:
@@ -398,8 +412,8 @@ GROUP BY 1, 2 HAVING count(*) > 1;` and resolve duplicates by hand; the migratio
 
 ### Social proof
 
-| Model         | Table          | Purpose                                                                      |
-| ------------- | -------------- | ---------------------------------------------------------------------------- |
+| Model         | Table          | Purpose                                                                                                                             |
+| ------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `Testimonial` | `testimonials` | Rating/comment about one finished CV audit (`AUDIT`) or CV enhancement (`ENHANCEMENT`), moderated by an admin before it can appear. |
 
 `testimonials.status` defaults to `PENDING`; only `APPROVED` rows are rendered publicly.
@@ -564,22 +578,22 @@ user-facing response.
 Indexes exist for the three access patterns that matter: owner history lists, state
 queues, and idempotency lookups.
 
-| Index                                                                                         | Why                                                      |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `credit_transactions(wallet_id, created_at)`, `(user_id, created_at)`, `(type)`, `(feature)`  | Ledger history pages, admin aggregation by type/feature. |
-| `credit_reservations(wallet_id, state)`, `(user_id, state)`, `(reference_type, reference_id)` | Active-hold queries and release-by-reference.            |
-| `payment_transactions(user_id, created_at)`, `(status)`, `(provider_transaction_id)`          | User payment history, reconciliation, status sweeps.     |
-| `payment_webhook_events(provider, received_at)`, `(processed)`                                | Replay audits and retry of unprocessed events.           |
-| `cv_documents(user_id, created_at)`, `(text_hash)`                                            | User document history; duplicate-text lookup.            |
-| `cv_analyses(user_id, created_at)`, `cv_audit_jobs(user_id, created_at)`, `(status)`          | History views and durable audit-job polling.             |
-| `cv_enhancements(user_id, created_at)`, `(status)`                                            | History views and enhancement queue polling.             |
-| `screening_jobs(user_id, created_at)`, `(state)`                                              | Recruiter history and the worker's job queue.            |
-| `screening_candidates(batch_id, state)`, `(job_id, score)`                                    | Active-batch progress polling and ranked result pages.   |
-| `evidence_items(candidate_id)`, `(criterion_result_id)`                                       | Evidence fetch per candidate/criterion.                  |
-| `screening_job_events(job_id, created_at)`, `(type, created_at)`                              | Job timeline and admin failed-job views.                 |
-| `testimonials(status, created_at)`                                                            | Landing page lists only `APPROVED`, newest first.        |
+| Index                                                                                                       | Why                                                      |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `credit_transactions(wallet_id, created_at)`, `(user_id, created_at)`, `(type)`, `(feature)`                | Ledger history pages, admin aggregation by type/feature. |
+| `credit_reservations(wallet_id, state)`, `(user_id, state)`, `(reference_type, reference_id)`               | Active-hold queries and release-by-reference.            |
+| `payment_transactions(user_id, created_at)`, `(status)`, `(provider_transaction_id)`                        | User payment history, reconciliation, status sweeps.     |
+| `payment_webhook_events(provider, received_at)`, `(processed)`                                              | Replay audits and retry of unprocessed events.           |
+| `cv_documents(user_id, created_at)`, `(text_hash)`                                                          | User document history; duplicate-text lookup.            |
+| `cv_analyses(user_id, created_at)`, `cv_audit_jobs(user_id, created_at)`, `(status)`                        | History views and durable audit-job polling.             |
+| `cv_enhancements(user_id, created_at)`, `(status)`                                                          | History views and enhancement queue polling.             |
+| `screening_jobs(user_id, created_at)`, `(state)`                                                            | Recruiter history and the worker's job queue.            |
+| `screening_candidates(batch_id, state)`, `(job_id, score)`                                                  | Active-batch progress polling and ranked result pages.   |
+| `evidence_items(candidate_id)`, `(criterion_result_id)`                                                     | Evidence fetch per candidate/criterion.                  |
+| `screening_job_events(job_id, created_at)`, `(type, created_at)`                                            | Job timeline and admin failed-job views.                 |
+| `testimonials(status, created_at)`                                                                          | Landing page lists only `APPROVED`, newest first.        |
 | `testimonials(category, status, created_at)`; unique `(user_id, audit_job_id)`, `(user_id, enhancement_id)` | Category filters; one review per user per result.        |
-| `users(role)`, `(created_at)`                                                                 | Admin user list and growth charts.                       |
+| `users(role)`, `(created_at)`                                                                               | Admin user list and growth charts.                       |
 
 Uniqueness is also a safety mechanism: `users.email`,
 `auth_identities(provider, provider_user_id)`, `credit_wallets.user_id`,

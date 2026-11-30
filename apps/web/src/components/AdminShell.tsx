@@ -142,27 +142,31 @@ export function AdminShell({ children }: { children: ReactNode }) {
       .toUpperCase() || 'AD';
 
   const sidebar = (
-    <div className="flex h-full flex-col gap-6">
-      <Link to="/admin" className="flex items-center gap-3" onClick={() => setMobileOpen(false)}>
-        <span className="grid h-10 w-10 place-items-center rounded-2xl bg-amber-500 text-sm font-bold text-slate-950">
+    <div className="flex h-full min-w-0 flex-col gap-6">
+      <Link
+        to="/admin"
+        className="flex min-w-0 items-center gap-3"
+        onClick={() => setMobileOpen(false)}
+      >
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-500 text-sm font-bold text-slate-950">
           AS
         </span>
-        <span>
+        <span className="min-w-0">
           <span className="block text-sm font-semibold tracking-tight">AI Skill Evidence</span>
           <span className="block text-xs text-[var(--color-content-muted)]">Admin console</span>
         </span>
       </Link>
 
-      <div className="rounded-2xl bg-amber-500/10 p-4 text-amber-900 dark:text-amber-200">
+      <div className="min-w-0 rounded-2xl bg-amber-500/10 p-4 text-amber-900 dark:text-amber-200">
         <p className="text-xs font-semibold tracking-wide uppercase">Operasional platform</p>
-        <p className="mt-1 text-sm leading-5">
+        <p className="mt-1 text-sm leading-5 break-words">
           Pantau ekonomi kredit, biaya AI, akses akun, dan kualitas pemrosesan.
         </p>
       </div>
 
       <AdminNavigation onNavigate={() => setMobileOpen(false)} />
 
-      <div className="mt-auto flex flex-col gap-3">
+      <div className="mt-auto flex min-w-0 flex-col gap-3">
         <NavLink
           to="/profile"
           onClick={() => setMobileOpen(false)}
@@ -175,15 +179,20 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </NavLink>
         <Link
           to="/dashboard/job-seeker"
-          className="flex items-center justify-between rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 text-sm transition hover:border-amber-400"
+          className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 text-sm transition hover:border-amber-400"
         >
-          <span>
+          <span className="min-w-0">
             <span className="block font-medium">Buka workspace</span>
-            <span className="block text-xs text-[var(--color-content-muted)]">Pencari Kerja</span>
+            <span className="block truncate text-xs text-[var(--color-content-muted)]">
+              Pencari Kerja
+            </span>
           </span>
-          <LayoutDashboard aria-hidden className="h-4 w-4 text-[var(--color-content-muted)]" />
+          <LayoutDashboard
+            aria-hidden
+            className="h-4 w-4 shrink-0 text-[var(--color-content-muted)]"
+          />
         </Link>
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border-subtle)] p-3">
+        <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--color-border-subtle)] p-3">
           <div className="flex min-w-0 items-center gap-2">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-500/15 text-xs font-semibold text-amber-800 dark:text-amber-200">
               {initials}
@@ -201,7 +210,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             type="button"
             aria-label="Keluar"
             onClick={() => void signOut()}
-            className="rounded-lg p-2 text-[var(--color-content-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-content)]"
+            className="shrink-0 rounded-lg p-2 text-[var(--color-content-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-content)]"
           >
             <LogOut aria-hidden className="h-4 w-4" />
           </button>
@@ -212,7 +221,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-[var(--color-surface-muted)]">
-      <aside className="fixed inset-y-0 left-0 hidden w-72 border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 lg:flex">
+      <aside className="fixed inset-y-0 left-0 hidden w-72 min-w-0 overflow-hidden border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 lg:flex">
         {sidebar}
       </aside>
 
@@ -224,7 +233,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             className="absolute inset-0 bg-black/40"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative h-full w-[min(20rem,88vw)] border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 shadow-2xl">
+          <aside className="relative h-full w-[min(20rem,88vw)] min-w-0 overflow-hidden border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 shadow-2xl">
             <button
               type="button"
               aria-label="Tutup menu"

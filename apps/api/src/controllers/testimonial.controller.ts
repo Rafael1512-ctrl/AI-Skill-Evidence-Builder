@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 
 import type {
   CreateTestimonialInput,
+  MyTestimonialSourceQuery,
   TestimonialListQuery,
   TestimonialModerationInput,
   TestimonialModerationQuery,
@@ -52,6 +53,20 @@ export async function listMyTestimonials(req: Request, res: Response): Promise<v
     data: { testimonials },
     meta: { page: testimonials.page, pageSize: testimonials.pageSize, total: testimonials.total },
   });
+}
+
+/** GET /api/testimonials/mine/source - has the caller reviewed this specific result? */
+export async function getMyTestimonialForSource(req: Request, res: Response): Promise<void> {
+  const auth = currentAuth(req);
+  const query = validatedQuery<MyTestimonialSourceQuery>(req);
+
+  const source = await testimonialService.findMineForSource({
+    userId: auth.userId,
+    category: query.category,
+    sourceId: query.sourceId,
+  });
+
+  res.json({ data: source });
 }
 
 /** GET /api/testimonials/moderation - admin only: the moderation queue. */

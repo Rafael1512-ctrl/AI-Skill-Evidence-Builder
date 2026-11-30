@@ -30,12 +30,29 @@ export class DuplicateTestimonialError extends Error {
   }
 }
 
+/** Thrown when the database enforces the three-testimonials-per-feature lifetime cap. */
+export class TestimonialFeatureLimitError extends Error {
+  constructor() {
+    super('Testimonial feature limit reached.');
+    this.name = 'TestimonialFeatureLimitError';
+  }
+}
+
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
     (error as { code?: unknown }).code === 'P2002'
+  );
+}
+
+function isFeatureLimitViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    String((error as { message?: unknown }).message).includes('TESTIMONIAL_FEATURE_LIMIT_REACHED')
   );
 }
 
@@ -76,6 +93,7 @@ export class TestimonialRepository {
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw new DuplicateTestimonialError();
+      if (isFeatureLimitViolation(error)) throw new TestimonialFeatureLimitError();
       throw error;
     }
   }
@@ -104,6 +122,16 @@ export class TestimonialRepository {
       });
     }
     return null;
+  }
+
+  /** Counts every submitted status; REJECTED reviews still consume the lifetime allowance. */
+  async countByUserCategory(input: {
+    userId: string;
+    category: TestimonialCategory;
+  }): Promise<number> {
+    return getPrisma().testimonial.count({
+      where: { userId: input.userId, category: input.category },
+    });
   }
 
   /** Public list: approved only, newest first, optionally one category. */

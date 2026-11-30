@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   createTestimonialSchema,
+  myTestimonialSourceQuerySchema,
   shortTextSchema,
   testimonialListQuerySchema,
   testimonialModerationQuerySchema,
@@ -9,6 +10,7 @@ import {
 import { z } from 'zod';
 
 import {
+  getMyTestimonialForSource,
   listMyTestimonials,
   listPublicTestimonials,
   listTestimonialsForModeration,
@@ -35,17 +37,19 @@ const TESTIMONIAL_DAILY_LIMIT = 5;
  */
 export const testimonialRouter = Router();
 
-testimonialRouter.get(
-  '/',
-  validate({ query: testimonialListQuerySchema }),
-  listPublicTestimonials,
-);
+testimonialRouter.get('/', validate({ query: testimonialListQuerySchema }), listPublicTestimonials);
 testimonialRouter.get(
   '/moderation',
   requireAuth(),
   requireAdmin(),
   validate({ query: testimonialModerationQuerySchema }),
   listTestimonialsForModeration,
+);
+testimonialRouter.get(
+  '/mine/source',
+  requireAuth(),
+  validate({ query: myTestimonialSourceQuerySchema }),
+  getMyTestimonialForSource,
 );
 testimonialRouter.get(
   '/mine',

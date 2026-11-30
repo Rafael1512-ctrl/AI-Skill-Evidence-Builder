@@ -111,6 +111,11 @@ function mockApi(api: (url: string) => Response) {
         },
       });
     }
+    if (url.startsWith('/api/testimonials/mine/source')) {
+      return jsonResponse({
+        data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+      });
+    }
     if (url.startsWith('/api/credits/pricing')) return jsonResponse({ data: [] });
     return api(url);
   });
@@ -234,7 +239,7 @@ describe('enhancement history', () => {
       '/api/cv/enhancements/enh-1',
     );
     expect(
-      screen.getByPlaceholderText('Apa yang membantu dari hasil peningkatan CV ini?'),
+      await screen.findByPlaceholderText('Apa yang membantu dari hasil peningkatan CV ini?'),
     ).toBeInTheDocument();
   });
 

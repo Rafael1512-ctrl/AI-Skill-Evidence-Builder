@@ -85,6 +85,11 @@ function mockApi(api: (url: string) => Response) {
         },
       });
     }
+    if (url.startsWith('/api/testimonials/mine/source')) {
+      return jsonResponse({
+        data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+      });
+    }
     return api(url);
   });
 }
@@ -216,7 +221,7 @@ describe('audit history', () => {
     expect(screen.getByText('Struktur pengalaman kerja jelas')).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain('/api/cv/analyses/audit-1');
     expect(
-      screen.getByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?'),
+      await screen.findByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?'),
     ).toBeInTheDocument();
   });
 

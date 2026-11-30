@@ -1,6 +1,8 @@
 import {
   ERROR_CODES,
+  LIMITS,
   TESTIMONIAL_ALREADY_SUBMITTED,
+  TESTIMONIAL_FEATURE_LIMIT_REACHED,
   type CreateTestimonialInput,
   type ModerationTestimonial,
   type ModerationTestimonialList,
@@ -11,6 +13,7 @@ import {
   type TestimonialList,
   type TestimonialModerationInput,
   type TestimonialModerationQuery,
+  type TestimonialSourceResponse,
   type TestimonialStatus,
 } from '@aseb/shared';
 
@@ -19,6 +22,7 @@ import { CvRepository } from '../repositories/cv.repository.js';
 import {
   DuplicateTestimonialError,
   TestimonialRepository,
+  TestimonialFeatureLimitError,
   type TestimonialWithSource,
 } from '../repositories/testimonial.repository.js';
 import { UserRepository } from '../repositories/user.repository.js';
@@ -31,6 +35,17 @@ function alreadySubmitted(): AppError {
   return new AppError(ERROR_CODES.CONFLICT, {
     message: 'Anda sudah mengirim testimoni untuk hasil ini.',
     details: { reason: TESTIMONIAL_ALREADY_SUBMITTED },
+  });
+}
+
+function featureLimitReached(category: TestimonialCategory): AppError {
+  const label = category === 'AUDIT' ? 'Audit CV' : 'Peningkatan CV';
+  return new AppError(ERROR_CODES.CONFLICT, {
+    message: `Batas ${LIMITS.TESTIMONIALS_PER_FEATURE} testimoni untuk fitur ${label} sudah tercapai.`,
+    details: {
+      reason: TESTIMONIAL_FEATURE_LIMIT_REACHED,
+      limit: LIMITS.TESTIMONIALS_PER_FEATURE,
+    },
   });
 }
 
@@ -173,8 +188,39 @@ export class TestimonialService {
       return this.toDto(created);
     } catch (error) {
       if (error instanceof DuplicateTestimonialError) throw alreadySubmitted();
+      if (error instanceof TestimonialFeatureLimitError) throw featureLimitReached(source.category);
       throw error;
     }
+  }
+
+  /**
+   * Returns the caller's review for one result, or null when it has not been reviewed.
+   * The UI uses this before rendering the form so a reload does not offer a duplicate.
+   */
+  async findMineForSource(input: {
+    userId: string;
+    category: TestimonialCategory;
+    sourceId: string;
+  }): Promise<TestimonialSourceResponse> {
+    const [existing, used] = await Promise.all([
+      this.repository.findBySource({
+        userId: input.userId,
+        auditJobId: input.category === 'AUDIT' ? input.sourceId : null,
+        enhancementId: input.category === 'ENHANCEMENT' ? input.sourceId : null,
+      }),
+      this.repository.countByUserCategory({
+        userId: input.userId,
+        category: input.category,
+      }),
+    ]);
+    return {
+      testimonial: existing ? this.toDto(existing) : null,
+      quota: {
+        used,
+        limit: LIMITS.TESTIMONIALS_PER_FEATURE,
+        remaining: Math.max(0, LIMITS.TESTIMONIALS_PER_FEATURE - used),
+      },
+    };
   }
 
   /** The public list: approved only, optionally one category. */

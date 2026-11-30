@@ -5,10 +5,13 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  LIMITS,
   TESTIMONIAL_ALREADY_SUBMITTED,
+  TESTIMONIAL_FEATURE_LIMIT_REACHED,
   moderationTestimonialListSchema,
   moderationTestimonialResponseSchema,
   publicTestimonialListSchema,
+  testimonialSourceResponseSchema,
   testimonialSchema,
 } from '@aseb/shared';
 
@@ -91,6 +94,12 @@ describe('testimonials API', () => {
 
   function publicList(query = '') {
     return request(app).get(`/api/testimonials?page=1&pageSize=10${query}`);
+  }
+
+  function mineSource(category: 'AUDIT' | 'ENHANCEMENT', sourceId: string, target = session) {
+    return request(app)
+      .get(`/api/testimonials/mine/source?category=${category}&sourceId=${sourceId}`)
+      .set(bearer(target));
   }
 
   function moderate(testimonialId: string, status: string, target: DevSession = session) {
@@ -297,6 +306,99 @@ describe('testimonials API', () => {
     expect(secondEnhance.body.error.details).toEqual({ reason: TESTIMONIAL_ALREADY_SUBMITTED });
 
     expect(await ctx.prisma.testimonial.count()).toBe(2);
+  });
+
+  it('reports whether the caller already reviewed a specific source', async () => {
+    const job = await auditJob();
+
+    expect(
+      (await request(app).get(`/api/testimonials/mine/source?category=AUDIT&sourceId=${job.id}`))
+        .status,
+    ).toBe(401);
+
+    const before = await mineSource('AUDIT', job.id);
+    expect(before.status).toBe(200);
+    expect(before.body.data.testimonial).toBeNull();
+    expect(before.body.data.quota).toEqual({ used: 0, limit: 3, remaining: 3 });
+
+    expect(
+      (
+        await submit({
+          category: 'AUDIT',
+          auditJobId: job.id,
+          rating: 5,
+          comment: 'Form seharusnya langsung berganti setelah ulasan ini.',
+        })
+      ).status,
+    ).toBe(201);
+
+    const after = await mineSource('AUDIT', job.id);
+    expect(testimonialSourceResponseSchema.safeParse(after.body.data).success).toBe(true);
+    expect(after.body.data.testimonial).toMatchObject({ category: 'AUDIT', status: 'PENDING' });
+    expect(after.body.data.quota).toEqual({ used: 1, limit: 3, remaining: 2 });
+
+    const other = await signUpDevUser(app);
+    const otherView = await mineSource('AUDIT', job.id, other);
+    expect(otherView.status).toBe(200);
+    expect(otherView.body.data.testimonial).toBeNull();
+    expect(otherView.body.data.quota).toEqual({ used: 0, limit: 3, remaining: 3 });
+  });
+
+  it('caps each account at three lifetime testimonials per feature, counting rejected reviews', async () => {
+    for (let index = 0; index < LIMITS.TESTIMONIALS_PER_FEATURE; index += 1) {
+      const job = await auditJob();
+      expect(
+        (
+          await submit({
+            category: 'AUDIT',
+            auditJobId: job.id,
+            rating: 5,
+            comment: `Ulasan audit ke-${index + 1} yang tetap dalam batas.`,
+          })
+        ).status,
+      ).toBe(201);
+    }
+
+    // Moderation status does not restore the lifetime allowance.
+    await ctx.prisma.testimonial.updateMany({
+      where: { userId: session.userId, category: 'AUDIT' },
+      data: { status: 'REJECTED' },
+    });
+
+    const fourthJob = await auditJob();
+    const blocked = await submit({
+      category: 'AUDIT',
+      auditJobId: fourthJob.id,
+      rating: 5,
+      comment: 'Ulasan audit keempat harus ditolak.',
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.details).toEqual({
+      reason: TESTIMONIAL_FEATURE_LIMIT_REACHED,
+      limit: LIMITS.TESTIMONIALS_PER_FEATURE,
+    });
+
+    const exhausted = await mineSource('AUDIT', fourthJob.id);
+    expect(exhausted.body.data).toMatchObject({
+      testimonial: null,
+      quota: { used: 3, limit: 3, remaining: 0 },
+    });
+
+    // The two features have separate allowances.
+    const completedEnhancement = await enhancement();
+    expect(
+      (
+        await submit({
+          category: 'ENHANCEMENT',
+          enhancementId: completedEnhancement.id,
+          rating: 5,
+          comment: 'Peningkatan CV masih punya kuota sendiri.',
+        })
+      ).status,
+    ).toBe(201);
+
+    const enhancementStatus = await mineSource('ENHANCEMENT', completedEnhancement.id);
+    expect(enhancementStatus.body.data.quota).toEqual({ used: 1, limit: 3, remaining: 2 });
   });
 
   it('backs the one-review-per-source rule and the category pairing with the database', async () => {

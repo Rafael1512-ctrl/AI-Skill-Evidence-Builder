@@ -67,6 +67,15 @@ time. Approve/reject actions require confirmation; repeating the current status 
 Moderation refreshes the queue, dashboard overview, public list and the signed-in user's own
 testimonial list. The API accepts only APPROVED/REJECTED changes and returns a safe moderator
 summary; the public SQL filter remains APPROVED-only. No schema change was needed.
+Addendum 2026-11-30 (d): testimonial forms now check `GET /api/testimonials/mine/source` before
+rendering. Once the caller has submitted a review for that exact audit or enhancement, including
+after a page reload, the form is replaced by the thank-you/moderation notice. The lookup is
+authenticated and caller-scoped; no database migration was needed.
+Addendum 2026-11-30 (e): each account now has a lifetime allowance of three testimonials for
+`AUDIT` and three for `ENHANCEMENT`, with no daily reset. All moderation statuses consume the
+allowance. Migration `20261130010000_testimonial_feature_limit` enforces the cap with an
+`AFTER INSERT` trigger and a per-account/category advisory lock; the source-status endpoint also
+returns the used/limit/remaining counters so the form can be hidden when exhausted.
 
 **Workflow rule in force:** work phase by phase and stop at the end of every phase for explicit
 approval. Do not begin the next phase until the owner says `Lanjutkan Phase N`.
@@ -230,8 +239,8 @@ test suite where marked.
   with 1-based `sortOrder` and schema defaults, inherited or overridden category weights/notes,
   a `STATE_CHANGED` `ScreeningJobEvent`), `GET /api/screening/jobs`, `GET
 /api/screening/jobs/:jobId` and `GET /api/screening/jobs/:jobId/progress`. Screening cancellation
-is no longer offered in the UI or API; historical `CANCELLED` records remain readable. No credits
-are reserved: candidates, reservation and
+  is no longer offered in the UI or API; historical `CANCELLED` records remain readable. No credits
+  are reserved: candidates, reservation and
   queueing are Phases 11-12. Recruiter UI is deferred to Phase 11/15, when a job can actually
   receive candidates and show results. Covered by `tests/screening-contracts.test.ts` (12,
   executed), `tests/screening-prompt.test.ts` (9, executed) and `tests/screening-api.test.ts`
@@ -1012,7 +1021,7 @@ Phase 12 additions (executed where the sandbox allowed it; see the note below):
   only the successes (with retry/failure/completion events); an always-failing processor
   yields `FAILED` with zero charged and the full hold released; the _unavailable_ processor
   cannot mark anyone complete while leaving the wallet untouched; a redelivered candidate is
-  a   no-op (same state, same credits, no new events).
+  a no-op (same state, same credits, no new events).
 
 Phase 11 additions (executed where the sandbox allowed it; see the note below):
 
@@ -1686,8 +1695,9 @@ dev:worker` plus one uploaded batch is enough.
     `tests/database-schema.test.ts` (backfill + unique indexes), `tests/migrate-deploy.test.ts`
     (4 migrations), `TestimonialsPage.test.tsx` (incl. a static guard that no HRD/screening page
     imports the form), plus form-visibility cases in the Audit/Enhance page and history tests.
-    Remaining gap: the form learns about a previous review only from the `409`; `/mine` does not
-    expose source ids, so a reload shows the form again until the user submits.
+    The form first checks `GET /api/testimonials/mine/source` for the exact result, so a reload
+    immediately hides the form and shows the thank-you notice when that result was already
+    reviewed. The authenticated endpoint is caller-scoped and returns a nullable testimonial.
 
 76. **Admin testimonial moderation is now a complete console workflow** (2026-11-30). The existing
     settings screen provides all-status and category filters, pagination, status/category badges,

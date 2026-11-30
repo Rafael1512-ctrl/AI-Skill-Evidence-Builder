@@ -112,13 +112,7 @@ function Navigation({ role, onNavigate }: { role: DashboardRole; onNavigate?: ()
   );
 }
 
-function AccountNavigation({
-  role,
-  onNavigate,
-}: {
-  role: DashboardRole;
-  onNavigate?: () => void;
-}) {
+function AccountNavigation({ role, onNavigate }: { role: DashboardRole; onNavigate?: () => void }) {
   return (
     <div className="flex flex-col gap-1 border-t border-[var(--color-border-subtle)] pt-3">
       <NavLink
@@ -152,13 +146,16 @@ function WorkspaceSwitcher({ role }: { role: DashboardRole }) {
   return (
     <Link
       to={target.home}
-      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 text-sm transition hover:border-[var(--color-brand)]"
+      className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 text-sm transition hover:border-[var(--color-brand)]"
     >
-      <span className="flex items-center gap-2">
-        <ArrowLeftRight aria-hidden className="h-4 w-4 text-[var(--color-content-muted)]" />
-        <span>
+      <span className="flex min-w-0 items-center gap-2">
+        <ArrowLeftRight
+          aria-hidden
+          className="h-4 w-4 shrink-0 text-[var(--color-content-muted)]"
+        />
+        <span className="min-w-0">
           <span className="block font-medium">Beralih workspace</span>
-          <span className="block text-xs text-[var(--color-content-muted)]">
+          <span className="block truncate text-xs text-[var(--color-content-muted)]">
             {target.shortLabel}
           </span>
         </span>
@@ -189,29 +186,29 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
       .toUpperCase() || 'AK';
 
   const sidebar = (
-    <div className="flex h-full flex-col gap-6">
-      <Link to="/" className="flex items-center gap-3" onClick={() => setMobileOpen(false)}>
+    <div className="flex h-full min-w-0 flex-col gap-6">
+      <Link to="/" className="flex min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
         <span
-          className={`grid h-10 w-10 place-items-center rounded-2xl text-sm font-bold ${workspace.accent}`}
+          className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-sm font-bold ${workspace.accent}`}
         >
           AS
         </span>
-        <span>
+        <span className="min-w-0">
           <span className="block text-sm font-semibold tracking-tight">AI Skill Evidence</span>
           <span className="block text-xs text-[var(--color-content-muted)]">Builder</span>
         </span>
       </Link>
 
-      <div className={`rounded-2xl p-4 ${workspace.avatarAccent}`}>
+      <div className={`min-w-0 rounded-2xl p-4 ${workspace.avatarAccent}`}>
         <p className="text-xs font-semibold tracking-wide uppercase">{workspace.shortLabel}</p>
-        <p className="mt-1 text-sm leading-5">{workspace.description}</p>
+        <p className="mt-1 text-sm leading-5 break-words">{workspace.description}</p>
       </div>
 
       <Navigation role={role} onNavigate={() => setMobileOpen(false)} />
-      <div className="mt-auto flex flex-col gap-3">
+      <div className="mt-auto flex min-w-0 flex-col gap-3">
         <AccountNavigation role={role} onNavigate={() => setMobileOpen(false)} />
         <WorkspaceSwitcher role={role} />
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border-subtle)] p-3">
+        <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--color-border-subtle)] p-3">
           <div className="flex min-w-0 items-center gap-2">
             <span
               className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${workspace.avatarAccent}`}
@@ -231,7 +228,7 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
             type="button"
             aria-label="Keluar"
             onClick={() => void signOut()}
-            className="rounded-lg p-2 text-[var(--color-content-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-content)]"
+            className="shrink-0 rounded-lg p-2 text-[var(--color-content-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-content)]"
           >
             <LogOut aria-hidden className="h-4 w-4" />
           </button>
@@ -242,7 +239,7 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
 
   return (
     <div className="min-h-dvh bg-[var(--color-surface-muted)]">
-      <aside className="fixed inset-y-0 left-0 hidden w-72 border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 lg:flex">
+      <aside className="fixed inset-y-0 left-0 hidden w-72 min-w-0 overflow-hidden border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 lg:flex">
         {sidebar}
       </aside>
 
@@ -254,7 +251,7 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
             className="absolute inset-0 bg-black/40"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative h-full w-[min(20rem,88vw)] border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 shadow-2xl">
+          <aside className="relative h-full w-[min(20rem,88vw)] min-w-0 overflow-hidden border-r border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-5 shadow-2xl">
             <button
               type="button"
               aria-label="Tutup menu"

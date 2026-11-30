@@ -174,6 +174,23 @@ export const testimonialResponseSchema = z.object({ testimonial: testimonialSche
 
 export type TestimonialResponse = z.infer<typeof testimonialResponseSchema>;
 
+/** Lifetime submission usage for one testimonial feature. */
+export const testimonialQuotaSchema = z.object({
+  used: z.number().int().min(0),
+  limit: z.number().int().positive(),
+  remaining: z.number().int().min(0),
+});
+
+export type TestimonialQuota = z.infer<typeof testimonialQuotaSchema>;
+
+/** The caller's review for one result plus their remaining lifetime quota for that feature. */
+export const testimonialSourceResponseSchema = z.object({
+  testimonial: testimonialSchema.nullable(),
+  quota: testimonialQuotaSchema,
+});
+
+export type TestimonialSourceResponse = z.infer<typeof testimonialSourceResponseSchema>;
+
 export const moderationTestimonialResponseSchema = z.object({
   testimonial: moderationTestimonialSchema,
 });
@@ -186,6 +203,14 @@ export const testimonialListQuerySchema = paginationQuerySchema.extend({
 });
 
 export type TestimonialListQuery = z.infer<typeof testimonialListQuerySchema>;
+
+/** `GET /api/testimonials/mine/source`: identify one reviewed audit or enhancement. */
+export const myTestimonialSourceQuerySchema = z.object({
+  category: testimonialCategorySchema,
+  sourceId: sourceIdSchema,
+});
+
+export type MyTestimonialSourceQuery = z.infer<typeof myTestimonialSourceQuerySchema>;
 
 /** Moderation queue filter; omit `status` and/or `category` for everything. */
 export const testimonialModerationQuerySchema = z.object({
@@ -202,3 +227,6 @@ export type TestimonialModerationQuery = z.infer<typeof testimonialModerationQue
  * sent" instead of treating it like a generic conflict (e.g. a result that is not finished).
  */
 export const TESTIMONIAL_ALREADY_SUBMITTED = 'TESTIMONIAL_ALREADY_SUBMITTED' as const;
+
+/** Error `details.reason` when the account has used all lifetime submissions for a feature. */
+export const TESTIMONIAL_FEATURE_LIMIT_REACHED = 'TESTIMONIAL_FEATURE_LIMIT_REACHED' as const;

@@ -183,6 +183,11 @@ describe('EnhancePage', () => {
     let submitted: FormData | null = null;
     fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
+      if (url.startsWith('/api/testimonials/mine/source')) {
+        return jsonResponse({
+          data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+        });
+      }
       if (url.startsWith('/api/profile')) {
         return jsonResponse({
           data: {
@@ -236,6 +241,11 @@ describe('EnhancePage', () => {
     window.localStorage.setItem('aseb.access-token', 'test-token');
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input);
+      if (url.startsWith('/api/testimonials/mine/source')) {
+        return jsonResponse({
+          data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+        });
+      }
       if (url.startsWith('/api/profile')) {
         return jsonResponse({
           data: {
@@ -292,6 +302,11 @@ describe('EnhancePage', () => {
       window.localStorage.setItem('aseb.access-token', 'test-token');
       fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
         const url = String(input);
+        if (url.startsWith('/api/testimonials/mine/source')) {
+          return jsonResponse({
+            data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+          });
+        }
         if (url.startsWith('/api/profile')) {
           return jsonResponse({
             data: {
@@ -345,7 +360,9 @@ describe('EnhancePage', () => {
       await user.type(textarea, 'Hasilnya tetap jujur pada isi CV saya.');
       await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
-      expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+      expect(
+        await screen.findByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+      ).toBeInTheDocument();
       const post = fetchMock.mock.calls.find(
         ([url, init]) =>
           String(url) === '/api/testimonials' &&
@@ -362,6 +379,11 @@ describe('EnhancePage', () => {
       window.localStorage.setItem('aseb.access-token', 'test-token');
       fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
         const url = String(input);
+        if (url.startsWith('/api/testimonials/mine/source')) {
+          return jsonResponse({
+            data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+          });
+        }
         if (url.startsWith('/api/profile')) {
           return jsonResponse({
             data: {
@@ -443,6 +465,11 @@ describe('EnhancePage', () => {
     let submitted: FormData | null = null;
     fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
+      if (url.startsWith('/api/testimonials/mine/source')) {
+        return jsonResponse({
+          data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+        });
+      }
       if (url.startsWith('/api/profile')) {
         return jsonResponse({
           data: {
@@ -521,6 +548,11 @@ describe('EnhancePage', () => {
     window.localStorage.setItem('aseb.access-token', 'test-token');
     fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
+      if (url.startsWith('/api/testimonials/mine/source')) {
+        return jsonResponse({
+          data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+        });
+      }
       if (url.startsWith('/api/profile')) {
         return jsonResponse({
           data: {

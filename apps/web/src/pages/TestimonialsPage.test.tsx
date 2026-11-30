@@ -60,6 +60,7 @@ const ENHANCEMENT_TESTIMONIAL = {
 };
 
 const fetchMock = vi.fn();
+const OPEN_TESTIMONIAL_QUOTA = { used: 0, limit: 3, remaining: 3 };
 
 function jsonResponse(payload: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => payload };
@@ -76,6 +77,9 @@ const PROFILE_RESPONSE = {
 function respondWith(items: Array<{ category: string | null }>, mine: unknown[] = []) {
   fetchMock.mockImplementation(async (url: string) => {
     if (url.includes('/api/profile')) return jsonResponse(PROFILE_RESPONSE);
+    if (url.includes('/api/testimonials/mine/source')) {
+      return jsonResponse({ data: { testimonial: null, quota: OPEN_TESTIMONIAL_QUOTA } });
+    }
     if (url.includes('/api/testimonials/mine')) {
       return jsonResponse({
         data: { testimonials: { items: mine, page: 1, pageSize: 20, total: mine.length } },
@@ -90,9 +94,21 @@ function respondWith(items: Array<{ category: string | null }>, mine: unknown[] 
 }
 
 /** Answers the POST with `postResponse`; everything else is an empty list. */
-function respondToPost(postResponse: () => Promise<ReturnType<typeof jsonResponse>>) {
+function respondToPost(
+  postResponse: () => Promise<ReturnType<typeof jsonResponse>>,
+  existingSource: Record<string, unknown> | null = null,
+  quota = existingSource ? { used: 1, limit: 3, remaining: 2 } : OPEN_TESTIMONIAL_QUOTA,
+) {
   fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
     if (url.includes('/api/profile')) return jsonResponse(PROFILE_RESPONSE);
+    if (url.includes('/api/testimonials/mine/source')) {
+      return jsonResponse({
+        data: {
+          testimonial: existingSource,
+          quota,
+        },
+      });
+    }
     if (url.includes('/api/testimonials') && init?.method === 'POST') return postResponse();
     return jsonResponse({ data: { testimonials: { items: [], page: 1, pageSize: 20, total: 0 } } });
   });
@@ -116,7 +132,9 @@ function pendingTestimonial(category: string) {
 }
 
 function posts() {
-  return fetchMock.mock.calls.filter(([, init]) => (init as { method?: string })?.method === 'POST');
+  return fetchMock.mock.calls.filter(
+    ([, init]) => (init as { method?: string })?.method === 'POST',
+  );
 }
 
 function renderPage() {
@@ -224,7 +242,7 @@ describe('TestimonialsPage', () => {
     renderForm();
     const user = userEvent.setup();
 
-    await user.type(screen.getByLabelText('Testimoni'), 'pendek');
+    await user.type(await screen.findByLabelText('Testimoni'), 'pendek');
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('minimal 10 karakter');
@@ -237,12 +255,14 @@ describe('TestimonialsPage', () => {
     const user = userEvent.setup();
 
     await user.type(
-      screen.getByPlaceholderText('Apa yang membantu dari hasil peningkatan CV ini?'),
+      await screen.findByPlaceholderText('Apa yang membantu dari hasil peningkatan CV ini?'),
       'Membantu sekali, hasilnya sesuai isi CV saya.',
     );
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
-    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+    ).toBeInTheDocument();
     const [post] = posts();
     expect(post?.[0]).toBe('/api/testimonials');
     const body = JSON.parse((post?.[1] as { body: string }).body) as Record<string, unknown>;
@@ -255,14 +275,16 @@ describe('TestimonialsPage', () => {
     renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
     const user = userEvent.setup();
 
-    expect(screen.getByRole('heading', { name: /audit cv ini/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /audit cv ini/i })).toBeInTheDocument();
     await user.type(
-      screen.getByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?'),
+      await screen.findByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?'),
       'Sarannya jelas dan bisa langsung saya pakai.',
     );
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
-    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+    ).toBeInTheDocument();
     const body = JSON.parse((posts()[0]?.[1] as { body: string }).body) as Record<string, unknown>;
     expect(body).toMatchObject({ category: 'AUDIT', auditJobId: 'job-1' });
     expect(body).not.toHaveProperty('enhancementId');
@@ -284,28 +306,102 @@ describe('TestimonialsPage', () => {
     renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
     const user = userEvent.setup();
 
-    await user.type(screen.getByLabelText('Testimoni'), 'Ulasan kedua untuk hasil yang sama.');
+    await user.type(
+      await screen.findByLabelText('Testimoni'),
+      'Ulasan kedua untuk hasil yang sama.',
+    );
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
-    expect(await screen.findByText(/sudah pernah anda kirim/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
+  });
+
+  it('hides the form on reload when this source already has a review', async () => {
+    respondToPost(async () => pendingTestimonial('AUDIT'), {
+      ...AUDIT_TESTIMONIAL,
+      displayName: 'Siti',
+      status: 'PENDING',
+      moderatedAt: null,
+    });
+    renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
+
+    expect(
+      await screen.findByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).startsWith('/api/testimonials/mine/source?category=AUDIT'),
+      ),
+    ).toBe(true);
+  });
+
+  it('hides the form when the lifetime feature quota is exhausted', async () => {
+    respondToPost(async () => pendingTestimonial('AUDIT'), null, {
+      used: 3,
+      limit: 3,
+      remaining: 0,
+    });
+    renderForm({ category: 'AUDIT', auditJobId: 'job-4' });
+
+    expect(
+      await screen.findByText(/Batas 3 testimoni untuk fitur Audit CV sudah tercapai/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
+  });
+
+  it('maps a server-side feature limit conflict to the exhausted state', async () => {
+    respondToPost(async () =>
+      jsonResponse(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'Batas 3 testimoni untuk fitur Audit CV sudah tercapai.',
+            details: { reason: 'TESTIMONIAL_FEATURE_LIMIT_REACHED', limit: 3 },
+          },
+        },
+        409,
+      ),
+    );
+    renderForm({ category: 'AUDIT', auditJobId: 'job-4' });
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText('Testimoni'), 'Percobaan setelah batas tercapai.');
+    await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
+
+    expect(
+      await screen.findByText(/Batas 3 testimoni untuk fitur Audit CV sudah tercapai/i),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
   });
 
   it('keeps a generic conflict (e.g. an unfinished result) as an error, not "already sent"', async () => {
     respondToPost(async () =>
       jsonResponse(
-        { error: { code: 'CONFLICT', message: 'Audit CV ini belum selesai, jadi belum bisa diulas.' } },
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'Audit CV ini belum selesai, jadi belum bisa diulas.',
+          },
+        },
         409,
       ),
     );
     renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
     const user = userEvent.setup();
 
-    await user.type(screen.getByLabelText('Testimoni'), 'Ulasan untuk audit yang belum selesai.');
+    await user.type(
+      await screen.findByLabelText('Testimoni'),
+      'Ulasan untuk audit yang belum selesai.',
+    );
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/belum selesai/i);
-    expect(screen.queryByText(/sudah pernah anda kirim/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+    ).not.toBeInTheDocument();
   });
 
   it('sends one request even when submit is clicked repeatedly', async () => {
@@ -319,14 +415,19 @@ describe('TestimonialsPage', () => {
     renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
     const user = userEvent.setup();
 
-    await user.type(screen.getByLabelText('Testimoni'), 'Klik berkali-kali tetap satu ulasan.');
+    await user.type(
+      await screen.findByLabelText('Testimoni'),
+      'Klik berkali-kali tetap satu ulasan.',
+    );
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
     const sending = await screen.findByRole('button', { name: 'Mengirim…' });
     expect(sending).toBeDisabled();
     await user.click(sending);
 
     release();
-    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+    ).toBeInTheDocument();
     expect(posts()).toHaveLength(1);
   });
 });

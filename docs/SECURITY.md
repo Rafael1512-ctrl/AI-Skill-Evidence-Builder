@@ -68,9 +68,11 @@ quotes are grounded against the stored source and can only be downgraded, never 
 are versioned (`SCORING_ENGINE_VERSION`).
 
 **Abuse.** Fixed-window rate limits cover the generic API surface, the development credential
-routes, profile linking and testimonial submission (per account, 5 per day). CV audit usage is
-account-scoped rather than IP-scoped: five free audits per Jakarta calendar day are tracked as
-zero-credit reservations, and later audits use the ledger-backed paid feature price. Every limiter
+routes, profile linking and testimonial submission (per account, 5 per day). Testimonials also
+have a separate lifetime cap of three for `AUDIT` and three for `ENHANCEMENT`, enforced in the
+database even if an API pre-check is bypassed or raced. CV audit usage is account-scoped rather
+than IP-scoped: five free audits per Jakarta calendar day are tracked as zero-credit reservations,
+and later audits use the ledger-backed paid feature price. Every limiter
 carries its own counter namespace (`rateLimit({ scope })`): they share one
 store, so an unscoped limiter would count the same bucket as the generic API surface and the
 strictest limit would reject unrelated traffic (`PROJECT_CONTEXT.md` §8.62). Counters live behind

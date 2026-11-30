@@ -97,6 +97,26 @@ describe('DashboardShell', () => {
     expect(screen.queryByRole('link', { name: /admin/i })).not.toBeInTheDocument();
   });
 
+  it('constrains the sidebar so long account labels cannot overflow into the content', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/dashboard/job-seeker']}>
+            <DashboardShell role="job-seeker">
+              <h1>Konten dashboard</h1>
+            </DashboardShell>
+          </MemoryRouter>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    const sidebar = container.querySelector('aside');
+    expect(sidebar).toHaveClass('w-72', 'min-w-0', 'overflow-hidden');
+    expect(screen.getByRole('link', { name: /beralih workspace/i })).toHaveClass('min-w-0');
+    expect(await screen.findByText('siti@example.com')).toHaveClass('truncate');
+  });
+
   it.each([
     ['/profile', 'Workspace Pencari Kerja'],
     ['/profile?workspace=hrd', 'Workspace HRD'],

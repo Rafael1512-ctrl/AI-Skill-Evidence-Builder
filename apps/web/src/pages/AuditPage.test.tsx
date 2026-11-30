@@ -131,6 +131,11 @@ function mockSignedInApi(options?: {
         201,
       );
     }
+    if (url.startsWith('/api/testimonials/mine/source')) {
+      return jsonResponse({
+        data: { testimonial: null, quota: { used: 0, limit: 3, remaining: 3 } },
+      });
+    }
     if (url.startsWith('/api/profile')) {
       return jsonResponse({
         data: {
@@ -243,11 +248,15 @@ describe('AuditPage', () => {
     const { user } = renderAudit('/audit?auditId=audit-1');
 
     expect(await screen.findByText('Tambahkan metrik')).toBeInTheDocument();
-    const textarea = screen.getByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?');
+    const textarea = await screen.findByPlaceholderText(
+      'Bagaimana hasil audit CV ini membantu Anda?',
+    );
     await user.type(textarea, 'Audit ini membantu saya merapikan CV.');
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
-    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Terima kasih sudah mengirimkan testimoni kepuasan Anda/i),
+    ).toBeInTheDocument();
     const post = fetchMock.mock.calls.find(
       ([url, init]) =>
         String(url) === '/api/testimonials' && (init as RequestInit | undefined)?.method === 'POST',

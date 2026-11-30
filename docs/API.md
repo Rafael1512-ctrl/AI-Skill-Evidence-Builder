@@ -122,27 +122,27 @@ negative. A repeated webhook delivery is a no-op (`PaymentWebhookEvent.event_key
 
 ### Screening (recruiter)
 
-| Method | Path                                                          | Auth    | Notes                                                                                                                                         |
-| ------ | ------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/screening/preferences`                                      | session | Version 0 = shared defaults, never saved                                                                                                      |
-| PUT    | `/screening/preferences`                                      | session | Writes a new immutable version snapshot                                                                                                       |
-| GET    | `/screening/preferences/versions`                             | session | Audit trail of saved versions                                                                                                                 |
-| POST   | `/screening/jobs`                                             | session | Creates a job in `CREATED`, freezing all four versions                                                                                        |
-| GET    | `/screening/jobs`                                             | session | Own jobs, newest first                                                                                                                        |
-| GET    | `/screening/jobs/:jobId`                                      | session | Detail, requirements, per-batch status, and candidate counts                                                                                  |
-| POST   | `/screening/jobs/:jobId/batches`                              | session | Creates the next sequential batch after the active batch has uploaded CVs and is not currently processing                                     |
-| GET    | `/screening/jobs/:jobId/progress`                             | session | Polled by the UI while a batch runs                                                                                                           |
+| Method | Path                                                          | Auth    | Notes                                                                                                                                                |
+| ------ | ------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/screening/preferences`                                      | session | Version 0 = shared defaults, never saved                                                                                                             |
+| PUT    | `/screening/preferences`                                      | session | Writes a new immutable version snapshot                                                                                                              |
+| GET    | `/screening/preferences/versions`                             | session | Audit trail of saved versions                                                                                                                        |
+| POST   | `/screening/jobs`                                             | session | Creates a job in `CREATED`, freezing all four versions                                                                                               |
+| GET    | `/screening/jobs`                                             | session | Own jobs, newest first                                                                                                                               |
+| GET    | `/screening/jobs/:jobId`                                      | session | Detail, requirements, per-batch status, and candidate counts                                                                                         |
+| POST   | `/screening/jobs/:jobId/batches`                              | session | Creates the next sequential batch after the active batch has uploaded CVs and is not currently processing                                            |
+| GET    | `/screening/jobs/:jobId/progress`                             | session | Polled by the UI while a batch runs                                                                                                                  |
 | POST   | `/screening/jobs/:jobId/start`                                | session | Optional body `{ "runId": "...", "candidateId": "..." }`; holds credits and enqueues the selected CV or remaining queue up to the worker concurrency |
-| POST   | `/screening/jobs/:jobId/start/cancel`                         | session | Body `{ "runId": "<active run id>" }`; stops new claims, waits for active CVs, then releases the hold for unprocessed CVs                     |
-| POST   | `/screening/jobs/:jobId/candidates`                           | session | Uploads up to 50 PDFs or one ZIP (`files`) into the active batch; upload alone is not charged                                                 |
-| GET    | `/screening/jobs/:jobId/candidates`                           | session | Active-batch metadata by default; optional `batchId` selects a session batch; never returns `cv_text`                                         |
-| GET    | `/screening/jobs/:jobId/results`                              | session | Active-batch ranked results by default; optional `batchId` selects history and returns its batch ID/number plus evidence                      |
-| POST   | `/screening/jobs/:jobId/reports`                              | session | Renders `{ "format": "CSV" \| "PDF", "batchId"?: "<id>" }`; omitted `batchId` means the active batch, not billed separately                   |
-| GET    | `/screening/jobs/:jobId/reports`                              | session | Report history (metadata only)                                                                                                                |
-| POST   | `/screening/jobs/:jobId/candidates/:candidateId/verification` | session | Checks one eligible CV's links (GitHub/portfolio; LinkedIn never fetched), `EVIDENCE_VERIFICATION` per billable candidate                     |
-| GET    | `/screening/jobs/:jobId/verification/estimate`                | session | Bulk preflight: server-resolved `unitCredits`, eligible/in-progress/already-verified/no-link counts, total plus balance and shortfall         |
-| POST   | `/screening/jobs/:jobId/verification`                         | session | Bulk verification; body `{ "runId": "<unique id>" }`; one hold for the eligible set, settled for actual billable work                         |
-| POST   | `/screening/jobs/:jobId/verification/cancel`                  | session | Body `{ "runId": "<active run id>" }`; requests graceful cancellation and returns `{ "cancellation": { "runId", "requested" } }               |
+| POST   | `/screening/jobs/:jobId/start/cancel`                         | session | Body `{ "runId": "<active run id>" }`; stops new claims, waits for active CVs, then releases the hold for unprocessed CVs                            |
+| POST   | `/screening/jobs/:jobId/candidates`                           | session | Uploads up to 50 PDFs or one ZIP (`files`) into the active batch; upload alone is not charged                                                        |
+| GET    | `/screening/jobs/:jobId/candidates`                           | session | Active-batch metadata by default; optional `batchId` selects a session batch; never returns `cv_text`                                                |
+| GET    | `/screening/jobs/:jobId/results`                              | session | Active-batch ranked results by default; optional `batchId` selects history and returns its batch ID/number plus evidence                             |
+| POST   | `/screening/jobs/:jobId/reports`                              | session | Renders `{ "format": "CSV" \| "PDF", "batchId"?: "<id>" }`; omitted `batchId` means the active batch, not billed separately                          |
+| GET    | `/screening/jobs/:jobId/reports`                              | session | Report history (metadata only)                                                                                                                       |
+| POST   | `/screening/jobs/:jobId/candidates/:candidateId/verification` | session | Checks one eligible CV's links (GitHub/portfolio; LinkedIn never fetched), `EVIDENCE_VERIFICATION` per billable candidate                            |
+| GET    | `/screening/jobs/:jobId/verification/estimate`                | session | Bulk preflight: server-resolved `unitCredits`, eligible/in-progress/already-verified/no-link counts, total plus balance and shortfall                |
+| POST   | `/screening/jobs/:jobId/verification`                         | session | Bulk verification; body `{ "runId": "<unique id>" }`; one hold for the eligible set, settled for actual billable work                                |
+| POST   | `/screening/jobs/:jobId/verification/cancel`                  | session | Body `{ "runId": "<active run id>" }`; requests graceful cancellation and returns `{ "cancellation": { "runId", "requested" } }                      |
 
 Every new session starts with batch 1. Once its active batch contains uploaded CVs and is not
 currently processing, `POST /screening/jobs/:jobId/batches` creates the next number; uploads and
@@ -166,13 +166,14 @@ remaining CVs, and refunded credits once the active CV finishes.
 
 ### Testimonials
 
-| Method | Path                                      | Auth    | Notes                                                                                                  |
-| ------ | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ |
-| GET    | `/testimonials`                           | –       | Approved only, newest first; optional `?category=AUDIT\|ENHANCEMENT`; the public shape has no status   |
-| POST   | `/testimonials`                           | session | Creates a `PENDING` review of one finished CV audit or CV enhancement of the caller (rules below)      |
-| GET    | `/testimonials/mine`                      | session | The caller's own reviews, status included; optional `?category=`                                       |
+| Method | Path                                      | Auth    | Notes                                                                                                               |
+| ------ | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/testimonials`                           | –       | Approved only, newest first; optional `?category=AUDIT\|ENHANCEMENT`; the public shape has no status                |
+| POST   | `/testimonials`                           | session | Creates a `PENDING` review of one finished CV audit or CV enhancement of the caller (rules below)                   |
+| GET    | `/testimonials/mine`                      | session | The caller's own reviews, status included; optional `?category=`                                                    |
+| GET    | `/testimonials/mine/source`               | session | The caller's review for one result plus lifetime feature quota; query `category` and `sourceId`                     |
 | GET    | `/testimonials/moderation`                | admin   | Paginated queue; optional `status`, `category`, `page`, `pageSize`; includes CV-free source and moderator summaries |
-| PATCH  | `/testimonials/:testimonialId/moderation` | admin   | Body is exactly `{ "status": "APPROVED" \| "REJECTED" }`; records moderator and time                     |
+| PATCH  | `/testimonials/:testimonialId/moderation` | admin   | Body is exactly `{ "status": "APPROVED" \| "REJECTED" }`; records moderator and time                                |
 
 **Categories.** A testimonial reviews exactly one finished result: `AUDIT` (a `CvAuditJob`) or
 `ENHANCEMENT` (a `CvEnhancement`). HRD screening has no testimonials; `HRD` or any other category
@@ -192,14 +193,20 @@ is a `400`.
 
 For `ENHANCEMENT`, send `enhancementId` instead of `auditJobId`.
 
-| Situation                                                                                    | Status |
-| -------------------------------------------------------------------------------------------- | ------ |
+| Situation                                                                                          | Status |
+| -------------------------------------------------------------------------------------------------- | ------ |
 | Unknown category (including `HRD`), no source id, both ids, or an id that contradicts the category | 400    |
-| Rating outside 1–5, comment shorter than 10 or longer than 1000 characters                   | 400    |
-| Source does not exist **or belongs to another account** (existence is not revealed)          | 404    |
-| Source exists but is not `COMPLETED`                                                         | 409    |
+| Rating outside 1–5, comment shorter than 10 or longer than 1000 characters                         | 400    |
+| Source does not exist **or belongs to another account** (existence is not revealed)                | 404    |
+| Source exists but is not `COMPLETED`                                                               | 409    |
 | The caller already reviewed this source (`error.details.reason = "TESTIMONIAL_ALREADY_SUBMITTED"`) | 409    |
-| More than 5 submissions by the account in 24 hours (existing limit, counts every attempt)    | 429    |
+| The account used its 3 lifetime submissions for this feature (`TESTIMONIAL_FEATURE_LIMIT_REACHED`) | 409    |
+| More than 5 submissions by the account in 24 hours (existing limit, counts every attempt)          | 429    |
+
+Each account has a separate **lifetime** allowance of three testimonials for `AUDIT` and three for
+`ENHANCEMENT`. This is not reset daily. A rejected testimonial still consumes its allowance. The
+per-result uniqueness rule remains in force, so these are maxima rather than a promise that every
+account can reach three.
 
 Every DTO (`testimonialSchema`, `publicTestimonialSchema`, `/mine`, moderation, `POST` response)
 carries `category`. It is `null` only for legacy rows written before categories existed that were
@@ -228,6 +235,19 @@ produced the analysis, or `null` (older analyses), so the audit history page can
 testimonial.
 
 `displayName` falls back to the profile name and never to the account email.
+
+The form calls `GET /testimonials/mine/source` before rendering. A non-null testimonial means the
+caller already reviewed that exact audit or enhancement, so the form is replaced by the thank-you
+notice. The source lookup is scoped to the authenticated caller; another account's review is never
+returned. The response also carries `{ used, limit, remaining }` for that feature so the form can
+stop before the lifetime allowance is exhausted:
+
+```json
+{
+  "testimonial": null,
+  "quota": { "used": 3, "limit": 3, "remaining": 0 }
+}
+```
 
 ### Admin
 

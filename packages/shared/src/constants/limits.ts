@@ -14,6 +14,8 @@ export const LIMITS = {
   MAX_ZIP_COMPRESSION_RATIO: 120,
   /** Free CV audits available to one account per Jakarta calendar day. */
   FREE_CV_AUDITS_PER_DAY: 5,
+  /** Lifetime testimonial submissions allowed per account for each reviewed feature. */
+  TESTIMONIALS_PER_FEATURE: 3,
   /** Generic API rate limit. */
   API_RATE_LIMIT_PER_MINUTE: 120,
   /** Request body ceiling for JSON payloads. */

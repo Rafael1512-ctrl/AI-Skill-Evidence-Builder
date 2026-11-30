@@ -2,13 +2,16 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import {
+  LIMITS,
   TESTIMONIAL_ALREADY_SUBMITTED,
+  TESTIMONIAL_FEATURE_LIMIT_REACHED,
   formatDateTimeId,
   type TestimonialCategory,
 } from '@aseb/shared';
 
 import { ApiError } from '../lib/api.js';
 import {
+  useMyTestimonialForSourceQuery,
   useMyTestimonialsQuery,
   usePublicTestimonialsQuery,
   useSubmitTestimonialMutation,
@@ -43,8 +46,7 @@ export function TestimonialCategoryBadge({ category }: { category: TestimonialCa
 
 /** The finished result a testimonial reviews. HRD screening is deliberately not a source. */
 export type TestimonialSource =
-  | { category: 'AUDIT'; auditJobId: string }
-  | { category: 'ENHANCEMENT'; enhancementId: string };
+  { category: 'AUDIT'; auditJobId: string } | { category: 'ENHANCEMENT'; enhancementId: string };
 
 const FORM_COPY: Record<TestimonialCategory, { title: string; prompt: string }> = {
   AUDIT: {
@@ -63,8 +65,17 @@ function isAlreadySubmitted(error: unknown): boolean {
   return details?.reason === TESTIMONIAL_ALREADY_SUBMITTED;
 }
 
+function isFeatureLimitReached(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false;
+  const details = error.details as { reason?: unknown } | undefined;
+  return details?.reason === TESTIMONIAL_FEATURE_LIMIT_REACHED;
+}
+
 const noticeClass =
   'rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4 text-sm';
+
+const TESTIMONIAL_THANK_YOU =
+  'Terima kasih sudah mengirimkan testimoni kepuasan Anda. Testimoni Anda sangat berguna untuk membantu kami membangun aplikasi kami menjadi lebih baik.';
 
 /**
  * Review form for one finished CV audit or CV enhancement.
@@ -81,28 +92,41 @@ export function TestimonialForm({
   sourceStatus: string;
 }) {
   const submit = useSubmitTestimonialMutation();
+  const sourceId = source.category === 'AUDIT' ? source.auditJobId : source.enhancementId;
+  const existing = useMyTestimonialForSourceQuery(source.category, sourceId);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState(false);
+  const [featureLimitReached, setFeatureLimitReached] = useState(false);
 
   if (sourceStatus !== 'COMPLETED') return null;
 
   const copy = FORM_COPY[source.category];
 
-  if (submit.isSuccess) {
+  if (existing.isPending) {
     return (
       <p role="status" className={noticeClass}>
-        Terima kasih! Testimoni Anda menunggu moderasi sebelum tampil publik.
+        Memeriksa status testimoni…
       </p>
     );
   }
 
-  if (duplicate) {
+  if (submit.isSuccess || duplicate || existing.data?.testimonial) {
     return (
       <p role="status" className={noticeClass}>
-        Testimoni untuk hasil ini sudah pernah Anda kirim. Setiap hasil hanya dapat diulas sekali.
+        {TESTIMONIAL_THANK_YOU}
+      </p>
+    );
+  }
+
+  if (featureLimitReached || existing.data?.quota.remaining === 0) {
+    return (
+      <p role="status" className={noticeClass}>
+        Batas {existing.data?.quota.limit ?? LIMITS.TESTIMONIALS_PER_FEATURE} testimoni untuk fitur{' '}
+        {TESTIMONIAL_CATEGORY_LABELS[source.category]} sudah tercapai. Terima kasih sudah berbagi
+        masukan untuk fitur ini.
       </p>
     );
   }
@@ -131,6 +155,10 @@ export function TestimonialForm({
             onError: (mutationError) => {
               if (isAlreadySubmitted(mutationError)) {
                 setDuplicate(true);
+                return;
+              }
+              if (isFeatureLimitReached(mutationError)) {
+                setFeatureLimitReached(true);
                 return;
               }
               setError(mutationError.message);
