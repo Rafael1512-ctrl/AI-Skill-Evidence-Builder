@@ -171,8 +171,8 @@ remaining CVs, and refunded credits once the active CV finishes.
 | GET    | `/testimonials`                           | –       | Approved only, newest first; optional `?category=AUDIT\|ENHANCEMENT`; the public shape has no status   |
 | POST   | `/testimonials`                           | session | Creates a `PENDING` review of one finished CV audit or CV enhancement of the caller (rules below)      |
 | GET    | `/testimonials/mine`                      | session | The caller's own reviews, status included; optional `?category=`                                       |
-| GET    | `/testimonials/moderation`                | admin   | Moderation queue, optionally filtered by `status` and/or `category`; includes a CV-free `source` block |
-| PATCH  | `/testimonials/:testimonialId/moderation` | admin   | `APPROVED` or `REJECTED`; records the moderator and the time                                           |
+| GET    | `/testimonials/moderation`                | admin   | Paginated queue; optional `status`, `category`, `page`, `pageSize`; includes CV-free source and moderator summaries |
+| PATCH  | `/testimonials/:testimonialId/moderation` | admin   | Body is exactly `{ "status": "APPROVED" \| "REJECTED" }`; records moderator and time                     |
 
 **Categories.** A testimonial reviews exactly one finished result: `AUDIT` (a `CvAuditJob`) or
 `ENHANCEMENT` (a `CvEnhancement`). HRD screening has no testimonials; `HRD` or any other category
@@ -205,7 +205,23 @@ Every DTO (`testimonialSchema`, `publicTestimonialSchema`, `/mine`, moderation, 
 carries `category`. It is `null` only for legacy rows written before categories existed that were
 never linked to a result (see `docs/DATABASE.md`). The moderation item also carries
 `source: { id, completedAt } | null`: the reviewed result's id and completion time, never CV
-text, file names or AI output.
+text, file names or AI output. Its `category` is the source type (`AUDIT` or `ENHANCEMENT`).
+Moderation responses also carry `moderator: { id, displayName } | null`; account email and other
+profile fields are not returned.
+
+`GET /testimonials/moderation` accepts optional `status=PENDING|APPROVED|REJECTED`,
+`category=AUDIT|ENHANCEMENT`, `page` (default `1`) and `pageSize` (default `20`, maximum `100`).
+Invalid status/category values are `400`; categories such as `HRD` are not supported. Without a
+status filter, PENDING reviews are ordered first, oldest submission first, followed by the other
+statuses oldest first. The endpoint requires authentication and the stored admin role (`401`
+anonymous, `403` authenticated non-admin).
+
+`PATCH /testimonials/:testimonialId/moderation` only accepts `APPROVED` or `REJECTED`; attempting
+to set `PENDING` or any other value is `400`. Repeating the current moderation status is
+idempotent and does not change the audit timestamp or moderator. A missing testimonial is `404`.
+Changing to `APPROVED` adds it to the public list; changing to `REJECTED` removes it. The public
+endpoint independently filters `status = APPROVED` in SQL, so PENDING and REJECTED are never
+returned.
 
 `GET /cv/analyses/:analysisId` now includes `auditJobId`: the id of the `COMPLETED` audit job that
 produced the analysis, or `null` (older analyses), so the audit history page can offer an `AUDIT`

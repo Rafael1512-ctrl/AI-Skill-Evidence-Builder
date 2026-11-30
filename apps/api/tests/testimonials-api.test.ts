@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   TESTIMONIAL_ALREADY_SUBMITTED,
   moderationTestimonialListSchema,
+  moderationTestimonialResponseSchema,
   publicTestimonialListSchema,
   testimonialSchema,
 } from '@aseb/shared';
@@ -285,9 +286,7 @@ describe('testimonials API', () => {
     const enhance = { category: 'ENHANCEMENT', enhancementId: completed.id, rating: 5 };
 
     expect((await submit({ ...audit, comment: 'Ulasan pertama untuk audit.' })).status).toBe(201);
-    expect((await submit({ ...enhance, comment: 'Ulasan pertama untuk hasil.' })).status).toBe(
-      201,
-    );
+    expect((await submit({ ...enhance, comment: 'Ulasan pertama untuk hasil.' })).status).toBe(201);
 
     const secondAudit = await submit({ ...audit, comment: 'Ulasan kedua untuk audit sama.' });
     expect(secondAudit.status).toBe(409);
@@ -376,12 +375,127 @@ describe('testimonials API', () => {
       category: 'ENHANCEMENT',
     });
 
+    expect(
+      (await moderate(first.body.data.testimonial.id, 'REJECTED', admin)).body.data.testimonial
+        .status,
+    ).toBe('REJECTED');
+    expect((await publicList()).body.data.testimonials.total).toBe(1);
+
+    expect(
+      (await moderate(second.body.data.testimonial.id, 'APPROVED', admin)).body.data.testimonial
+        .status,
+    ).toBe('APPROVED');
+    expect((await publicList()).body.data.testimonials.total).toBe(2);
+
     expect((await publicList('&category=HRD')).status).toBe(400);
 
     const mineAudits = await request(app)
       .get('/api/testimonials/mine?category=AUDIT')
       .set(bearer(admin));
     expect(mineAudits.body.data.testimonials.total).toBe(2);
+  });
+
+  it('filters every moderation status and category, paginates, and returns safe moderator details', async () => {
+    const firstAudit = await submitForNewAudit('Ulasan audit yang lebih awal.');
+    const audit = await auditJob();
+    const secondAudit = await submit({
+      category: 'AUDIT',
+      auditJobId: audit.id,
+      rating: 4,
+      comment: 'Ulasan audit berikutnya.',
+    });
+    const completed = await enhancement();
+    const enhancementReview = await submit({
+      category: 'ENHANCEMENT',
+      enhancementId: completed.id,
+      rating: 5,
+      comment: 'Hasil enhancement terasa sangat membantu.',
+    });
+    const laterPending = await submitForNewAudit('Ulasan pending yang datang kemudian.');
+    await ctx.prisma.testimonial.update({
+      where: { id: enhancementReview.body.data.testimonial.id },
+      data: { createdAt: new Date('2026-09-01T00:00:00.000Z') },
+    });
+    await ctx.prisma.testimonial.update({
+      where: { id: laterPending.body.data.testimonial.id },
+      data: { createdAt: new Date('2026-10-01T00:00:00.000Z') },
+    });
+    const admin = await makeAdmin();
+
+    await moderate(firstAudit.body.data.testimonial.id, 'APPROVED', admin);
+    await moderate(secondAudit.body.data.testimonial.id, 'REJECTED', admin);
+
+    const all = await request(app)
+      .get('/api/testimonials/moderation?page=1&pageSize=10')
+      .set(bearer(admin));
+    expect(all.status).toBe(200);
+    expect(moderationTestimonialListSchema.safeParse(all.body.data.testimonials).success).toBe(
+      true,
+    );
+    expect(all.body.data.testimonials.items.map((item: { status: string }) => item.status)).toEqual(
+      ['PENDING', 'PENDING', 'APPROVED', 'REJECTED'],
+    );
+    expect(all.body.data.testimonials.items[0].id).toBe(enhancementReview.body.data.testimonial.id);
+    expect(all.body.data.testimonials.items[1].id).toBe(laterPending.body.data.testimonial.id);
+
+    const approved = await request(app)
+      .get('/api/testimonials/moderation?status=APPROVED')
+      .set(bearer(admin));
+    expect(approved.body.data.testimonials.items).toHaveLength(1);
+    expect(approved.body.data.testimonials.items[0].status).toBe('APPROVED');
+
+    const rejected = await request(app)
+      .get('/api/testimonials/moderation?status=REJECTED')
+      .set(bearer(admin));
+    expect(rejected.body.data.testimonials.items).toHaveLength(1);
+    expect(rejected.body.data.testimonials.items[0].status).toBe('REJECTED');
+
+    const audits = await request(app)
+      .get('/api/testimonials/moderation?category=AUDIT')
+      .set(bearer(admin));
+    expect(audits.body.data.testimonials.total).toBe(3);
+
+    const page = await request(app)
+      .get('/api/testimonials/moderation?page=2&pageSize=1')
+      .set(bearer(admin));
+    expect(page.body.data.testimonials).toMatchObject({ page: 2, pageSize: 1, total: 4 });
+    expect(page.body.data.testimonials.items).toHaveLength(1);
+
+    const approvedRow = approved.body.data.testimonials.items[0];
+    expect(approvedRow.moderator).toEqual({ id: admin.userId, displayName: 'Pengguna Uji' });
+    expect(approvedRow.moderator).not.toHaveProperty('email');
+    const storedAuditReview = await ctx.prisma.testimonial.findUniqueOrThrow({
+      where: { id: firstAudit.body.data.testimonial.id },
+    });
+    expect(approvedRow.source.id).toBe(storedAuditReview.auditJobId);
+    expect(approvedRow.source.completedAt).toEqual(expect.any(String));
+    expect(approvedRow).not.toHaveProperty('cvText');
+    expect(approvedRow).not.toHaveProperty('fileName');
+    expect((await moderate('missing-testimonial-id', 'APPROVED', admin)).status).toBe(404);
+  });
+
+  it('records the moderator and is idempotent when the requested status is already current', async () => {
+    const created = await submitForNewAudit('Ulasan untuk pemeriksaan audit moderasi.');
+    const admin = await makeAdmin();
+    const id = created.body.data.testimonial.id as string;
+
+    const first = await moderate(id, 'APPROVED', admin);
+    expect(moderationTestimonialResponseSchema.safeParse(first.body.data).success).toBe(true);
+    expect(first.body.data.testimonial.moderator).toEqual({
+      id: admin.userId,
+      displayName: 'Pengguna Uji',
+    });
+    expect(first.body.data.testimonial.moderatedAt).toEqual(expect.any(String));
+
+    const stored = await ctx.prisma.testimonial.findUniqueOrThrow({ where: { id } });
+    expect(stored.moderatedByUserId).toBe(admin.userId);
+    expect(stored.moderatedAt).not.toBeNull();
+
+    const repeated = await moderate(id, 'APPROVED', admin);
+    expect(repeated.body.data.testimonial.moderatedAt).toBe(
+      first.body.data.testimonial.moderatedAt,
+    );
+    expect(repeated.body.data.testimonial.moderator).toEqual(first.body.data.testimonial.moderator);
   });
 
   it('keeps a legacy review without a source visible to moderation but out of category filters', async () => {
@@ -419,9 +533,9 @@ describe('testimonials API', () => {
       .get('/api/testimonials/moderation?status=PENDING')
       .set(bearer(admin));
     expect(adminQueue.status).toBe(200);
-    expect(moderationTestimonialListSchema.safeParse(adminQueue.body.data.testimonials).success).toBe(
-      true,
-    );
+    expect(
+      moderationTestimonialListSchema.safeParse(adminQueue.body.data.testimonials).success,
+    ).toBe(true);
     expect(adminQueue.body.data.testimonials.total).toBe(1);
     const [item] = adminQueue.body.data.testimonials.items;
     expect(item.category).toBe('AUDIT');
@@ -435,17 +549,21 @@ describe('testimonials API', () => {
       (await request(app).get('/api/testimonials/moderation?category=HRD').set(bearer(admin)))
         .status,
     ).toBe(400);
+    expect(
+      (await request(app).get('/api/testimonials/moderation?status=VISIBLE').set(bearer(admin)))
+        .status,
+    ).toBe(400);
   });
 
   it('validates the payload and refuses an unknown moderation status', async () => {
     const job = await auditJob();
     const source = { category: 'AUDIT', auditJobId: job.id };
-    expect((await submit({ ...source, rating: 6, comment: 'Terlalu tinggi nilainya.' })).status).toBe(
-      400,
-    );
-    expect((await submit({ ...source, rating: 0, comment: 'Terlalu rendah nilainya.' })).status).toBe(
-      400,
-    );
+    expect(
+      (await submit({ ...source, rating: 6, comment: 'Terlalu tinggi nilainya.' })).status,
+    ).toBe(400);
+    expect(
+      (await submit({ ...source, rating: 0, comment: 'Terlalu rendah nilainya.' })).status,
+    ).toBe(400);
     expect((await submit({ ...source, rating: 4, comment: 'pendek' })).status).toBe(400);
     expect((await submit({ ...source, rating: 4, comment: 'x'.repeat(1001) })).status).toBe(400);
 
@@ -454,5 +572,14 @@ describe('testimonials API', () => {
     expect((await moderate(created.body.data.testimonial.id, 'SHADOW_BANNED', admin)).status).toBe(
       400,
     );
+    expect((await moderate(created.body.data.testimonial.id, 'PENDING', admin)).status).toBe(400);
+    expect(
+      (
+        await request(app)
+          .patch(`/api/testimonials/${created.body.data.testimonial.id}/moderation`)
+          .set(bearer(admin))
+          .send({ status: 'APPROVED', comment: 'Admin tidak boleh mengedit isi.' })
+      ).status,
+    ).toBe(400);
   });
 });

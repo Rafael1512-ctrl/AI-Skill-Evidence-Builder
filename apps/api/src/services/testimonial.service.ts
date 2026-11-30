@@ -75,13 +75,23 @@ export class TestimonialService {
 
   private toModerationDto(row: TestimonialWithSource): ModerationTestimonial {
     const source =
-      row.category === 'AUDIT' ? row.auditJob : row.category === 'ENHANCEMENT' ? row.enhancement : null;
+      row.category === 'AUDIT'
+        ? row.auditJob
+        : row.category === 'ENHANCEMENT'
+          ? row.enhancement
+          : null;
     return {
       ...this.toDto(row),
       source: source
         ? {
             id: source.id,
             completedAt: source.completedAt ? source.completedAt.toISOString() : null,
+          }
+        : null,
+      moderator: row.moderatedByUser
+        ? {
+            id: row.moderatedByUser.id,
+            displayName: row.moderatedByUser.fullName?.trim() || 'Admin',
           }
         : null,
     };
@@ -94,7 +104,11 @@ export class TestimonialService {
   private async resolveSource(
     userId: string,
     body: CreateTestimonialInput,
-  ): Promise<{ category: TestimonialCategory; auditJobId: string | null; enhancementId: string | null }> {
+  ): Promise<{
+    category: TestimonialCategory;
+    auditJobId: string | null;
+    enhancementId: string | null;
+  }> {
     if (body.category === 'AUDIT') {
       if (!body.auditJobId || body.enhancementId) {
         throw AppError.validation(
@@ -227,18 +241,23 @@ export class TestimonialService {
     testimonialId: string;
     moderatorId: string;
     body: TestimonialModerationInput;
-  }): Promise<TestimonialDto> {
-    const existing = await this.repository.findById(input.testimonialId);
+  }): Promise<ModerationTestimonial> {
+    const existing = await this.repository.findForModeration(input.testimonialId);
     if (!existing) throw AppError.notFound('Testimoni tidak ditemukan.');
 
     const status: TestimonialStatus = input.body.status;
+    if (existing.status === status && existing.moderatedAt && existing.moderatedByUserId) {
+      return this.toModerationDto(existing);
+    }
+
     const updated = await this.repository.moderate({
       id: existing.id,
       status,
       moderatedByUserId: input.moderatorId,
     });
+    if (!updated) throw AppError.notFound('Testimoni tidak ditemukan.');
 
-    return this.toDto(updated);
+    return this.toModerationDto(updated);
   }
 }
 

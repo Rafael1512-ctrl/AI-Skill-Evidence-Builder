@@ -13,9 +13,10 @@ import {
   adminWebhookEventListSchema,
   featurePricingSchema,
   moderationTestimonialListResponseSchema,
+  moderationTestimonialResponseSchema,
   publicTestimonialListResponseSchema,
-  testimonialResponseSchema,
-  type Testimonial as TestimonialDto,
+  type TestimonialCategory,
+  type TestimonialModerationInput,
   type TestimonialStatus,
   type UserRole,
 } from '@aseb/shared';
@@ -215,18 +216,27 @@ export function useAdminFailedCandidatesQuery(page = 1, pageSize = 20) {
   });
 }
 
-/** The moderation queue, filtered by status so a reviewer can work through `PENDING`. */
-export function useAdminTestimonialsQuery(status: TestimonialStatus = 'PENDING', page = 1) {
+/** The moderation queue, ordered with the oldest pending reviews first by default. */
+export function useAdminTestimonialsQuery(
+  status: TestimonialStatus | null = null,
+  category: TestimonialCategory | null = null,
+  page = 1,
+  pageSize = 20,
+) {
   const { token, status: authStatus, profile } = useAuth();
 
   return useQuery({
-    queryKey: ['admin', 'testimonials', status, token, page],
+    queryKey: ['admin', 'testimonials', status, category, token, page, pageSize],
     enabled: authStatus === 'signed-in' && token !== null && profile?.role === 'ADMIN',
-    queryFn: () =>
-      apiRequest(`/api/testimonials/moderation?status=${status}&page=${page}&pageSize=20`, {
+    queryFn: () => {
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      if (status) params.set('status', status);
+      if (category) params.set('category', category);
+      return apiRequest(`/api/testimonials/moderation?${params.toString()}`, {
         token,
         schema: moderationTestimonialListResponseSchema,
-      }),
+      });
+    },
   });
 }
 
@@ -234,19 +244,23 @@ export function useModerateTestimonialMutation() {
   const { token } = useAuth();
   const queryClient = useQueryClient();
 
-  return useMutation<TestimonialDto, Error, { id: string; status: TestimonialStatus }>({
+  return useMutation<
+    z.infer<typeof moderationTestimonialResponseSchema>['testimonial'],
+    Error,
+    { id: string; status: TestimonialModerationInput['status'] }
+  >({
     mutationFn: async ({ id, status }) => {
       const response = await apiRequest(`/api/testimonials/${id}/moderation`, {
         method: 'PATCH',
         body: { status },
         token,
-        schema: testimonialResponseSchema,
+        schema: moderationTestimonialResponseSchema,
       });
       return response.testimonial;
     },
     onSuccess: () => {
-      // Both the queue and the public list change when a review is moderated.
       void queryClient.invalidateQueries({ queryKey: ['admin', 'testimonials'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] });
       void queryClient.invalidateQueries({ queryKey: ['testimonials'] });
     },
   });

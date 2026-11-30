@@ -60,9 +60,11 @@ export const createTestimonialSchema = z
 
 export type CreateTestimonialInput = z.infer<typeof createTestimonialSchema>;
 
-export const testimonialModerationSchema = z.object({
-  status: z.enum(TESTIMONIAL_STATUSES),
-});
+export const testimonialModerationSchema = z
+  .object({
+    status: z.enum(['APPROVED', 'REJECTED']),
+  })
+  .strict();
 
 export type TestimonialModerationInput = z.infer<typeof testimonialModerationSchema>;
 
@@ -125,8 +127,16 @@ export const testimonialSourceSummarySchema = z.object({
 
 export type TestimonialSourceSummary = z.infer<typeof testimonialSourceSummarySchema>;
 
+export const testimonialModeratorSchema = z.object({
+  id: z.string(),
+  displayName: z.string(),
+});
+
+export type TestimonialModerator = z.infer<typeof testimonialModeratorSchema>;
+
 export const moderationTestimonialSchema = testimonialSchema.extend({
   source: testimonialSourceSummarySchema.nullable(),
+  moderator: testimonialModeratorSchema.nullable(),
 });
 
 export type ModerationTestimonial = z.infer<typeof moderationTestimonialSchema>;
@@ -163,6 +173,12 @@ export type ModerationTestimonialListResponse = z.infer<
 export const testimonialResponseSchema = z.object({ testimonial: testimonialSchema });
 
 export type TestimonialResponse = z.infer<typeof testimonialResponseSchema>;
+
+export const moderationTestimonialResponseSchema = z.object({
+  testimonial: moderationTestimonialSchema,
+});
+
+export type ModerationTestimonialResponse = z.infer<typeof moderationTestimonialResponseSchema>;
 
 /** `GET /api/testimonials` and `/mine`: pagination plus an optional category filter. */
 export const testimonialListQuerySchema = paginationQuerySchema.extend({

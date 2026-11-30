@@ -7,13 +7,20 @@ import type {
 import { getPrisma } from '../db/prisma.js';
 
 /**
- * A testimonial with just enough of its reviewed result for the moderation queue: the id and
- * completion time, never the CV text, file name or AI output.
+ * A testimonial with only safe source and moderator summaries for the queue: ids, display name
+ * and completion time, never CV text, file name, account email or AI output.
  */
 export type TestimonialWithSource = Testimonial & {
   auditJob: { id: string; completedAt: Date | null } | null;
   enhancement: { id: string; completedAt: Date | null } | null;
+  moderatedByUser: { id: string; fullName: string | null } | null;
 };
+
+const moderationInclude = {
+  auditJob: { select: { id: true, completedAt: true } },
+  enhancement: { select: { id: true, completedAt: true } },
+  moderatedByUser: { select: { id: true, fullName: true } },
+} as const;
 
 /** Thrown by `create` when the (user, source) unique index rejects a second review. */
 export class DuplicateTestimonialError extends Error {
@@ -73,8 +80,11 @@ export class TestimonialRepository {
     }
   }
 
-  async findById(id: string): Promise<Testimonial | null> {
-    return getPrisma().testimonial.findUnique({ where: { id } });
+  async findForModeration(id: string): Promise<TestimonialWithSource | null> {
+    return getPrisma().testimonial.findUnique({
+      where: { id },
+      include: moderationInclude,
+    });
   }
 
   /** An existing review by this user of the same audit job or enhancement. */
@@ -151,12 +161,11 @@ export class TestimonialRepository {
       ...(input.status ? { status: input.status } : {}),
       ...(input.category ? { category: input.category } : {}),
     };
-    const sourceSelect = { select: { id: true, completedAt: true } } as const;
     const [items, total] = await Promise.all([
       getPrisma().testimonial.findMany({
         where,
-        include: { auditJob: sourceSelect, enhancement: sourceSelect },
-        orderBy: { createdAt: 'asc' },
+        include: moderationInclude,
+        orderBy: [{ status: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         skip: input.skip,
         take: input.take,
       }),
@@ -169,15 +178,19 @@ export class TestimonialRepository {
     id: string;
     status: TestimonialStatus;
     moderatedByUserId: string;
-  }): Promise<Testimonial> {
-    return getPrisma().testimonial.update({
-      where: { id: input.id },
+  }): Promise<TestimonialWithSource | null> {
+    await getPrisma().testimonial.updateMany({
+      where: {
+        id: input.id,
+        OR: [{ status: { not: input.status } }, { moderatedByUserId: null }, { moderatedAt: null }],
+      },
       data: {
         status: input.status,
         moderatedByUserId: input.moderatedByUserId,
         moderatedAt: new Date(),
       },
     });
+    return this.findForModeration(input.id);
   }
 }
 

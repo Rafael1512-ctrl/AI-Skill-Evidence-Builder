@@ -60,6 +60,13 @@ Addendum 2026-11-30 (b): HRD screening now enqueues the whole remaining batch at
 queue worker's `AI_WORKER_CONCURRENCY=5` cap run five CVs in parallel. Cancellation stops new CVs
 from being claimed, waits for all CVs already processing, and only then settles the completed count
 and releases the unused reservation.
+Addendum 2026-11-30 (c): admin testimonial moderation now includes an all-status, category-filtered
+paginated queue, ordered with the oldest PENDING reviews first. Each row shows its status, category,
+rating, submission time, safe source reference and (when moderated) the moderator's display name and
+time. Approve/reject actions require confirmation; repeating the current status is idempotent.
+Moderation refreshes the queue, dashboard overview, public list and the signed-in user's own
+testimonial list. The API accepts only APPROVED/REJECTED changes and returns a safe moderator
+summary; the public SQL filter remains APPROVED-only. No schema change was needed.
 
 **Workflow rule in force:** work phase by phase and stop at the end of every phase for explicit
 approval. Do not begin the next phase until the owner says `Lanjutkan Phase N`.
@@ -1360,10 +1367,9 @@ dev:worker` plus one uploaded batch is enough.
     (http/https only, deduplicated, capped at three, LinkedIn never fetched) and is the reason a
     CV that writes "github.com/andi" without a scheme is not verified. A richer parser (or asking
     the extraction model for the links it saw) is a small, separate improvement.
-38. **Testimonials have no admin console yet, only the API.** The moderation routes exist and are
-    server-enforced (`GET /testimonials/moderation`, `PATCH /testimonials/:id/moderation`), but
-    approving a review currently means calling the API by hand; the console that drives them is
-    Phase 18. The landing page shows approved reviews once they exist.
+38. ~~**Testimonials have no admin console yet, only the API.**~~ **Resolved in Phase 18**: the
+    settings screen moderates reviews through the server-enforced queue; the expanded filters,
+    pagination, confirmations and status synchronization are recorded in §8.76.
 39. **A review can only be edited by deleting it - which does not exist yet.** There is no
     `DELETE /testimonials/:id` and no update, so an author who mistypes has to ask an admin to
     reject it. Adding author-side edit/delete (with moderation reset) is a small follow-up.
@@ -1682,6 +1688,17 @@ dev:worker` plus one uploaded batch is enough.
     imports the form), plus form-visibility cases in the Audit/Enhance page and history tests.
     Remaining gap: the form learns about a previous review only from the `409`; `/mine` does not
     expose source ids, so a reload shows the form again until the user submits.
+
+76. **Admin testimonial moderation is now a complete console workflow** (2026-11-30). The existing
+    settings screen provides all-status and category filters, pagination, status/category badges,
+    rating, submitted time, a CV-free source reference, and safe moderator name/time for moderated
+    reviews. PENDING rows sort before APPROVED and REJECTED, with the oldest PENDING first. Approve,
+    reject and approval revocation require an accessible confirmation dialog; actions disable while
+    the request runs and report success/errors. The queue API validates filters, accepts only
+    APPROVED/REJECTED mutations, and includes a moderator id/display name (never email); same-status
+    moderation is idempotent. Query invalidation refreshes the moderation queue, dashboard counts,
+    public approved list and the user's own list. There is still no admin edit action for review
+    text, and no schema migration was needed.
 
 ---
 

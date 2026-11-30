@@ -1,16 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminShell } from '../components/AdminShell.js';
 import { AuthProvider } from '../lib/auth.js';
+import type { ModerationTestimonial } from '@aseb/shared';
 import {
   configureSupabaseEnv,
   resetSupabaseMock,
   setSupabaseSession,
 } from '../test/supabase-mock.js';
+import { TestimonialsPage } from './TestimonialsPage.js';
 import { AdminPage } from './AdminPage.js';
 
 vi.mock('@supabase/supabase-js', async () => {
@@ -97,8 +99,9 @@ const PENDING_TESTIMONIAL = {
   status: 'PENDING',
   createdAt: '2026-09-26T10:00:00.000Z',
   moderatedAt: null,
+  moderator: null,
   source: { id: 'audit-job-12345678', completedAt: '2026-09-26T09:59:00.000Z' },
-};
+} satisfies ModerationTestimonial;
 
 const USER = {
   id: 'user-2',
@@ -173,12 +176,23 @@ const REPORT = {
 
 const fetchMock = vi.fn();
 
-function jsonResponse(payload: unknown) {
-  return { ok: true, status: 200, json: async () => payload };
+function jsonResponse(payload: unknown, status = 200) {
+  return { ok: status >= 200 && status < 300, status, json: async () => payload };
 }
 
-function respond(role: 'USER' | 'ADMIN') {
-  fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+function respond(
+  role: 'USER' | 'ADMIN',
+  options: {
+    moderationItems?: ModerationTestimonial[];
+    moderationTotal?: number;
+    moderationError?: boolean;
+    moderationMutationError?: boolean;
+    moderationDelay?: Promise<void>;
+    includePublic?: boolean;
+  } = {},
+) {
+  let publicStatus: 'APPROVED' | 'REJECTED' | null = null;
+  fetchMock.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
     if (url.includes('/api/profile')) {
       return jsonResponse({
         data: {
@@ -252,21 +266,66 @@ function respond(role: 'USER' | 'ADMIN') {
       });
     }
     if (url.includes('/api/testimonials/moderation')) {
+      if (options.moderationDelay) await options.moderationDelay;
+      if (options.moderationError) {
+        return jsonResponse(
+          { error: { code: 'INTERNAL_ERROR', message: 'Gagal memuat antrean testimoni.' } },
+          500,
+        );
+      }
+      const items = options.moderationItems ?? [PENDING_TESTIMONIAL];
       return jsonResponse({
         data: {
-          testimonials: { items: [PENDING_TESTIMONIAL], page: 1, pageSize: 20, total: 1 },
+          testimonials: {
+            items,
+            page: 1,
+            pageSize: 20,
+            total: options.moderationTotal ?? items.length,
+          },
         },
       });
     }
     if (url.includes('/moderation') && init?.method === 'PATCH') {
+      if (options.moderationMutationError) {
+        return jsonResponse(
+          { error: { code: 'INTERNAL_ERROR', message: 'Moderasi gagal disimpan.' } },
+          500,
+        );
+      }
+      const requestStatus = JSON.parse(init.body ?? '{}').status as 'APPROVED' | 'REJECTED';
+      publicStatus = requestStatus;
       return jsonResponse({
         data: {
           testimonial: {
             ...PENDING_TESTIMONIAL,
-            status: 'APPROVED',
+            status: requestStatus,
             moderatedAt: '2026-09-26T11:00:00.000Z',
+            moderator: { id: 'admin-1', displayName: 'Siti' },
           },
         },
+      });
+    }
+    if (url.includes('/api/testimonials/mine')) {
+      return jsonResponse({
+        data: { testimonials: { items: [], page: 1, pageSize: 20, total: 0 } },
+      });
+    }
+    if (url.startsWith('/api/testimonials?')) {
+      const items =
+        options.includePublic && publicStatus === 'APPROVED'
+          ? [
+              {
+                id: 'testi-1',
+                category: 'AUDIT',
+                rating: 5,
+                comment: PENDING_TESTIMONIAL.comment,
+                displayName: PENDING_TESTIMONIAL.displayName,
+                createdAt: PENDING_TESTIMONIAL.createdAt,
+              },
+            ]
+          : [];
+      return jsonResponse({
+        data: { testimonials: { items, page: 1, pageSize: 12, total: items.length } },
       });
     }
     return jsonResponse({ data: {} });
@@ -282,6 +341,22 @@ function renderAdminPage(path = '/admin') {
           <AdminShell>
             <AdminPage />
           </AdminShell>
+        </MemoryRouter>
+      </AuthProvider>
+    </QueryClientProvider>,
+  );
+}
+
+function renderAdminWithPublicTestimonials() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/admin/settings']}>
+          <AdminShell>
+            <AdminPage />
+          </AdminShell>
+          <TestimonialsPage />
         </MemoryRouter>
       </AuthProvider>
     </QueryClientProvider>,
@@ -306,6 +381,15 @@ describe('AdminPage', () => {
   it('gates the console for a non-admin without calling admin endpoints', async () => {
     respond('USER');
     renderAdminPage();
+
+    expect(await screen.findByText(/Halaman ini hanya untuk admin/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/admin/'))).toBe(false);
+  });
+
+  it('does not open the admin panel when there is no authenticated session', async () => {
+    setSupabaseSession(null);
+    respond('ADMIN');
+    renderAdminPage('/admin/settings');
 
     expect(await screen.findByText(/Halaman ini hanya untuk admin/)).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/admin/'))).toBe(false);
@@ -376,22 +460,232 @@ describe('AdminPage', () => {
     expect(JSON.parse((put?.[1] as { body: string }).body)).toEqual({ credits: 7 });
   });
 
-  it('moderates a pending testimonial from settings', async () => {
+  it('confirms moderation before sending a request', async () => {
     respond('ADMIN');
     renderAdminPage('/admin/settings');
     const user = userEvent.setup();
 
     expect(await screen.findByText('Andi')).toBeInTheDocument();
-    expect(screen.getByText('Audit CV')).toBeInTheDocument();
+    expect(screen.getAllByText('Audit CV').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Menunggu').length).toBeGreaterThan(0);
     // The reviewed result is identified by id only, never by CV content.
     expect(screen.getByText(/Sumber: Audit CV #12345678/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Setujui' }));
+    await user.click(screen.getByRole('button', { name: 'Setujui testimoni Andi' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Setujui testimoni?');
+    expect(
+      fetchMock.mock.calls.some(([, init]) => (init as { method?: string })?.method === 'PATCH'),
+    ).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Setujui testimoni' }));
 
     const patch = fetchMock.mock.calls.find(
       ([, init]) => (init as { method?: string })?.method === 'PATCH',
     );
     expect(patch?.[0]).toBe('/api/testimonials/testi-1/moderation');
     expect(JSON.parse((patch?.[1] as { body: string }).body)).toEqual({ status: 'APPROVED' });
+  });
+
+  it('sends status and category filters and shows status/category badges', async () => {
+    const approved: ModerationTestimonial = {
+      ...PENDING_TESTIMONIAL,
+      id: 'testi-approved',
+      status: 'APPROVED',
+      category: 'ENHANCEMENT',
+      moderatedAt: '2026-09-26T11:00:00.000Z',
+      moderator: { id: 'admin-1', displayName: 'Siti' },
+    };
+    const rejected: ModerationTestimonial = {
+      ...PENDING_TESTIMONIAL,
+      id: 'testi-rejected',
+      status: 'REJECTED',
+      moderatedAt: '2026-09-26T11:00:00.000Z',
+      moderator: { id: 'admin-1', displayName: 'Siti' },
+    };
+    respond('ADMIN', { moderationItems: [PENDING_TESTIMONIAL, approved, rejected] });
+    renderAdminPage('/admin/settings');
+    const user = userEvent.setup();
+
+    expect(await screen.findAllByText('Andi')).toHaveLength(3);
+    expect(screen.getAllByText('Menunggu').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Tayang').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Ditolak').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Peningkatan CV').length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole('button', {
+        name: 'Tolak atau cabut persetujuan testimoni Andi',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Setujui testimoni Andi' })).toHaveLength(2);
+    const reviewRows = screen
+      .getAllByText('Andi')
+      .map((name) => name.closest('li'))
+      .filter((row): row is HTMLLIElement => row !== null);
+    const moderatedItems = reviewRows.filter((item) =>
+      item.textContent?.includes('Dimoderasi oleh'),
+    );
+    expect(moderatedItems).toHaveLength(2);
+    expect(moderatedItems[0]?.textContent).toContain('Siti');
+
+    await user.selectOptions(screen.getByLabelText('Status testimoni'), 'REJECTED');
+    await user.selectOptions(screen.getByLabelText('Kategori testimoni'), 'AUDIT');
+
+    const filteredRequest = fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .find(
+        (url) =>
+          url.includes('/api/testimonials/moderation?') &&
+          url.includes('status=REJECTED') &&
+          url.includes('category=AUDIT'),
+      );
+    expect(filteredRequest).toBeDefined();
+    const params = new URL(filteredRequest ?? '', 'http://localhost').searchParams;
+    expect(params.get('status')).toBe('REJECTED');
+    expect(params.get('category')).toBe('AUDIT');
+  });
+
+  it('shows loading and empty states for the moderation queue', async () => {
+    let releaseQueue: () => void = () => undefined;
+    const moderationDelay = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
+    });
+    respond('ADMIN', { moderationItems: [], moderationDelay });
+    renderAdminPage('/admin/settings');
+
+    await screen.findByRole('heading', { name: 'Moderasi Testimoni' });
+    expect(screen.getByRole('status')).toHaveTextContent('Memuat testimoni');
+    releaseQueue();
+    expect(await screen.findByText('Tidak ada testimoni untuk filter ini.')).toBeInTheDocument();
+  });
+
+  it('shows moderation request errors inside the panel', async () => {
+    respond('ADMIN', { moderationError: true });
+    renderAdminPage('/admin/settings');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Gagal memuat antrean testimoni.');
+    expect(screen.getByRole('heading', { name: 'Moderasi Testimoni' })).toBeInTheDocument();
+  });
+
+  it('shows moderation mutation errors in the confirmation dialog', async () => {
+    respond('ADMIN', { moderationMutationError: true });
+    renderAdminPage('/admin/settings');
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Setujui testimoni Andi' }));
+    await user.click(screen.getByRole('button', { name: 'Setujui testimoni' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Moderasi gagal disimpan.');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Setujui testimoni?');
+  });
+
+  it('paginates the moderation queue through the API query', async () => {
+    respond('ADMIN', { moderationTotal: 21 });
+    renderAdminPage('/admin/settings');
+    const user = userEvent.setup();
+
+    await screen.findByText('Andi');
+    expect(screen.getByText('Halaman 1 dari 2 · 21 baris')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Berikutnya' }));
+
+    await waitFor(() => {
+      const requestUrl = fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .find((url) => url.includes('/api/testimonials/moderation?') && url.includes('page=2'));
+      expect(requestUrl).toBeDefined();
+    });
+  });
+
+  it('disables moderation controls while the confirmed request is in flight', async () => {
+    let release: () => void = () => undefined;
+    respond('ADMIN');
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes('/api/profile')) {
+        return jsonResponse({
+          data: {
+            profile: profile('ADMIN'),
+            googleLink: { supported: false, reason: null, method: null, redirectTo: null },
+          },
+        });
+      }
+      if (url.includes('/api/admin/overview')) {
+        return jsonResponse({ data: { overview: OVERVIEW, pricing: PRICING } });
+      }
+      if (url.includes('/api/testimonials/moderation')) {
+        return jsonResponse({
+          data: {
+            testimonials: {
+              items: [PENDING_TESTIMONIAL],
+              page: 1,
+              pageSize: 20,
+              total: 1,
+            },
+          },
+        });
+      }
+      if (url.includes('/moderation') && init?.method === 'PATCH') {
+        return new Promise((resolve) => {
+          release = () =>
+            resolve(
+              jsonResponse({
+                data: {
+                  testimonial: {
+                    ...PENDING_TESTIMONIAL,
+                    status: 'APPROVED',
+                    moderatedAt: '2026-09-26T11:00:00.000Z',
+                    moderator: { id: 'admin-1', displayName: 'Siti' },
+                  },
+                },
+              }),
+            );
+        });
+      }
+      return jsonResponse({ data: {} });
+    });
+    renderAdminPage('/admin/settings');
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Setujui testimoni Andi' }));
+    await user.click(screen.getByRole('button', { name: 'Setujui testimoni' }));
+    expect(screen.getByRole('button', { name: 'Memproses…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Batal' })).toBeDisabled();
+    release();
+    expect(await screen.findByRole('status')).toHaveTextContent(/disetujui dan kini tayang/);
+  });
+
+  it('refreshes the dashboard summary and public list after approval', async () => {
+    respond('ADMIN', { includePublic: true });
+    renderAdminWithPublicTestimonials();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Belum ada testimoni yang tayang.')).toBeInTheDocument();
+    const initialOverviewRequests = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes('/api/admin/overview'),
+    ).length;
+    const initialMineRequests = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes('/api/testimonials/mine'),
+    ).length;
+
+    await user.click(await screen.findByRole('button', { name: 'Setujui testimoni Andi' }));
+    await user.click(screen.getByRole('button', { name: 'Setujui testimoni' }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(PENDING_TESTIMONIAL.comment)).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/admin/overview')).length,
+      ).toBeGreaterThan(initialOverviewRequests);
+      expect(
+        fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/testimonials/mine'))
+          .length,
+      ).toBeGreaterThan(initialMineRequests);
+    });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/testimonials?'))).toBe(
+      true,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Tolak testimoni Andi' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Tolak testimoni?');
+    await user.click(screen.getByRole('button', { name: 'Tolak testimoni' }));
+    expect(await screen.findByText('Belum ada testimoni yang tayang.')).toBeInTheDocument();
   });
 
   it('changes a user role only after confirmation', async () => {

@@ -26,7 +26,7 @@ export default defineConfig({
     proxy: {
       // Keeps local development same-origin so CORS never enters the picture.
       '/api': {
-        target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:4000',
+        target: process.env.VITE_API_PROXY_TARGET ?? 'http://127.0.0.1:4000',
         changeOrigin: true,
       },
     },
