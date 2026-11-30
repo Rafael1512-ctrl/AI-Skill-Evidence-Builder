@@ -1,5 +1,9 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +14,7 @@ import {
   resetSupabaseMock,
   setSupabaseSession,
 } from '../test/supabase-mock.js';
-import { TestimonialForm, TestimonialsPage } from './TestimonialsPage.js';
+import { TestimonialForm, TestimonialsPage, type TestimonialSource } from './TestimonialsPage.js';
 
 vi.mock('@supabase/supabase-js', async () => {
   const mock = await import('../test/supabase-mock.js');
@@ -37,40 +41,82 @@ const PROFILE = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
-const TESTIMONIAL = {
+const AUDIT_TESTIMONIAL = {
   id: 'testi-1',
+  category: 'AUDIT',
   rating: 5,
   comment: 'Audit CV-nya jelas dan membantu saya memperbaiki struktur.',
   displayName: 'Andi',
   createdAt: '2026-09-26T10:00:00.000Z',
 };
 
+const ENHANCEMENT_TESTIMONIAL = {
+  id: 'testi-2',
+  category: 'ENHANCEMENT',
+  rating: 4,
+  comment: 'Peningkatan CV-nya tidak menambah fakta baru.',
+  displayName: 'Budi',
+  createdAt: '2026-09-26T11:00:00.000Z',
+};
+
 const fetchMock = vi.fn();
 
-function jsonResponse(payload: unknown) {
-  return { ok: true, status: 200, json: async () => payload };
+function jsonResponse(payload: unknown, status = 200) {
+  return { ok: status >= 200 && status < 300, status, json: async () => payload };
 }
 
-function respondWith(items: unknown[], posts: unknown[] = []) {
+const PROFILE_RESPONSE = {
+  data: {
+    profile: PROFILE,
+    googleLink: { supported: false, reason: null, method: null, redirectTo: null },
+  },
+};
+
+/** Public list honours `?category=`, like the API. */
+function respondWith(items: Array<{ category: string | null }>, mine: unknown[] = []) {
   fetchMock.mockImplementation(async (url: string) => {
-    if (url.includes('/api/profile')) {
-      return jsonResponse({
-        data: {
-          profile: PROFILE,
-          googleLink: { supported: false, reason: null, method: null, redirectTo: null },
-        },
-      });
-    }
+    if (url.includes('/api/profile')) return jsonResponse(PROFILE_RESPONSE);
     if (url.includes('/api/testimonials/mine')) {
       return jsonResponse({
-        data: { testimonials: { items: [], page: 1, pageSize: 20, total: 0 } },
+        data: { testimonials: { items: mine, page: 1, pageSize: 20, total: mine.length } },
       });
     }
+    const category = new URL(url, 'http://localhost').searchParams.get('category');
+    const filtered = category ? items.filter((item) => item.category === category) : items;
     return jsonResponse({
-      data: { testimonials: { items, page: 1, pageSize: 12, total: items.length } },
+      data: { testimonials: { items: filtered, page: 1, pageSize: 12, total: filtered.length } },
     });
   });
-  posts.length = 0;
+}
+
+/** Answers the POST with `postResponse`; everything else is an empty list. */
+function respondToPost(postResponse: () => Promise<ReturnType<typeof jsonResponse>>) {
+  fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+    if (url.includes('/api/profile')) return jsonResponse(PROFILE_RESPONSE);
+    if (url.includes('/api/testimonials') && init?.method === 'POST') return postResponse();
+    return jsonResponse({ data: { testimonials: { items: [], page: 1, pageSize: 20, total: 0 } } });
+  });
+}
+
+function pendingTestimonial(category: string) {
+  return jsonResponse(
+    {
+      data: {
+        testimonial: {
+          ...AUDIT_TESTIMONIAL,
+          category,
+          displayName: 'Siti',
+          status: 'PENDING',
+          moderatedAt: null,
+        },
+      },
+    },
+    201,
+  );
+}
+
+function posts() {
+  return fetchMock.mock.calls.filter(([, init]) => (init as { method?: string })?.method === 'POST');
 }
 
 function renderPage() {
@@ -86,12 +132,15 @@ function renderPage() {
   );
 }
 
-function renderForm() {
+function renderForm(
+  source: TestimonialSource = { category: 'ENHANCEMENT', enhancementId: 'enh-1' },
+  sourceStatus = 'COMPLETED',
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <TestimonialForm enhancementId="enh-1" />
+        <TestimonialForm source={source} sourceStatus={sourceStatus} />
       </AuthProvider>
     </QueryClientProvider>,
   );
@@ -112,13 +161,48 @@ describe('TestimonialsPage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders the approved testimonials with their rating', async () => {
-    respondWith([TESTIMONIAL]);
+  it('renders the approved testimonials with their rating and category badge', async () => {
+    respondWith([AUDIT_TESTIMONIAL, ENHANCEMENT_TESTIMONIAL]);
     renderPage();
 
-    expect(await screen.findByText('Andi')).toBeInTheDocument();
+    const andi = (await screen.findByText('Andi')).closest('li') as HTMLElement;
+    expect(within(andi).getByText('Audit CV')).toBeInTheDocument();
+    expect(within(andi).getByLabelText('5 dari 5')).toBeInTheDocument();
     expect(screen.getByText(/Audit CV-nya jelas/)).toBeInTheDocument();
-    expect(screen.getByLabelText('5 dari 5')).toBeInTheDocument();
+
+    const budi = screen.getByText('Budi').closest('li') as HTMLElement;
+    expect(within(budi).getByText('Peningkatan CV')).toBeInTheDocument();
+  });
+
+  it('filters the public list by category', async () => {
+    respondWith([AUDIT_TESTIMONIAL, ENHANCEMENT_TESTIMONIAL]);
+    renderPage();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Andi')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Semua' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Enhancement' }));
+    expect(await screen.findByText('Budi')).toBeInTheDocument();
+    expect(screen.queryByText('Andi')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(
+      '/api/testimonials?page=1&pageSize=12&category=ENHANCEMENT',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Audit' }));
+    expect(await screen.findByText('Andi')).toBeInTheDocument();
+    expect(screen.queryByText('Budi')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Audit' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the moderation status on "Testimoni saya"', async () => {
+    respondWith(
+      [],
+      [{ ...AUDIT_TESTIMONIAL, status: 'PENDING', moderatedAt: null, displayName: 'Siti' }],
+    );
+    renderPage();
+
+    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
   });
 
   it('says so when nothing has been published yet', async () => {
@@ -126,6 +210,13 @@ describe('TestimonialsPage', () => {
     renderPage();
 
     expect(await screen.findByText('Belum ada testimoni yang tayang.')).toBeInTheDocument();
+  });
+
+  it('renders nothing while the source is not COMPLETED', () => {
+    respondWith([]);
+    renderForm({ category: 'AUDIT', auditJobId: 'job-1' }, 'PROCESSING');
+
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
   });
 
   it('validates the review before sending it', async () => {
@@ -137,59 +228,123 @@ describe('TestimonialsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('minimal 10 karakter');
-    expect(
-      fetchMock.mock.calls.filter(([, init]) => (init as { method?: string })?.method === 'POST'),
-    ).toHaveLength(0);
+    expect(posts()).toHaveLength(0);
   });
 
-  it('submits the review tied to the enhancement and reports moderation', async () => {
-    fetchMock.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
-      if (url.includes('/api/profile')) {
-        return jsonResponse({
-          data: {
-            profile: PROFILE,
-            googleLink: { supported: false, reason: null, method: null, redirectTo: null },
-          },
-        });
-      }
-      if (url.includes('/api/testimonials') && init?.method === 'POST') {
-        return {
-          ok: true,
-          status: 201,
-          json: async () => ({
-            data: {
-              testimonial: {
-                ...TESTIMONIAL,
-                displayName: 'Siti',
-                status: 'PENDING',
-                moderatedAt: null,
-              },
-            },
-          }),
-        };
-      }
-      return jsonResponse({
-        data: { testimonials: { items: [], page: 1, pageSize: 20, total: 0 } },
-      });
-    });
-    renderForm();
+  it('submits an ENHANCEMENT review with the enhancement copy and reports moderation', async () => {
+    respondToPost(async () => pendingTestimonial('ENHANCEMENT'));
+    renderForm({ category: 'ENHANCEMENT', enhancementId: 'enh-1' });
     const user = userEvent.setup();
 
     await user.type(
-      screen.getByLabelText('Testimoni'),
+      screen.getByPlaceholderText('Apa yang membantu dari hasil peningkatan CV ini?'),
       'Membantu sekali, hasilnya sesuai isi CV saya.',
     );
     await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
 
     expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
-
-    const post = fetchMock.mock.calls.find(
-      ([, init]) => (init as { method?: string })?.method === 'POST',
-    );
+    const [post] = posts();
     expect(post?.[0]).toBe('/api/testimonials');
-    expect(JSON.parse((post?.[1] as { body: string }).body)).toMatchObject({
-      rating: 5,
-      enhancementId: 'enh-1',
-    });
+    const body = JSON.parse((post?.[1] as { body: string }).body) as Record<string, unknown>;
+    expect(body).toMatchObject({ category: 'ENHANCEMENT', enhancementId: 'enh-1', rating: 5 });
+    expect(body).not.toHaveProperty('auditJobId');
+  });
+
+  it('submits an AUDIT review with the audit copy', async () => {
+    respondToPost(async () => pendingTestimonial('AUDIT'));
+    renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
+    const user = userEvent.setup();
+
+    expect(screen.getByRole('heading', { name: /audit cv ini/i })).toBeInTheDocument();
+    await user.type(
+      screen.getByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?'),
+      'Sarannya jelas dan bisa langsung saya pakai.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
+
+    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+    const body = JSON.parse((posts()[0]?.[1] as { body: string }).body) as Record<string, unknown>;
+    expect(body).toMatchObject({ category: 'AUDIT', auditJobId: 'job-1' });
+    expect(body).not.toHaveProperty('enhancementId');
+  });
+
+  it('shows an "already sent" state when the API reports a duplicate', async () => {
+    respondToPost(async () =>
+      jsonResponse(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'Anda sudah mengirim testimoni untuk hasil ini.',
+            details: { reason: 'TESTIMONIAL_ALREADY_SUBMITTED' },
+          },
+        },
+        409,
+      ),
+    );
+    renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Testimoni'), 'Ulasan kedua untuk hasil yang sama.');
+    await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
+
+    expect(await screen.findByText(/sudah pernah anda kirim/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a generic conflict (e.g. an unfinished result) as an error, not "already sent"', async () => {
+    respondToPost(async () =>
+      jsonResponse(
+        { error: { code: 'CONFLICT', message: 'Audit CV ini belum selesai, jadi belum bisa diulas.' } },
+        409,
+      ),
+    );
+    renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Testimoni'), 'Ulasan untuk audit yang belum selesai.');
+    await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/belum selesai/i);
+    expect(screen.queryByText(/sudah pernah anda kirim/i)).not.toBeInTheDocument();
+  });
+
+  it('sends one request even when submit is clicked repeatedly', async () => {
+    let release: () => void = () => undefined;
+    respondToPost(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(pendingTestimonial('AUDIT'));
+        }),
+    );
+    renderForm({ category: 'AUDIT', auditJobId: 'job-1' });
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Testimoni'), 'Klik berkali-kali tetap satu ulasan.');
+    await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
+    const sending = await screen.findByRole('button', { name: 'Mengirim…' });
+    expect(sending).toBeDisabled();
+    await user.click(sending);
+
+    release();
+    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+    expect(posts()).toHaveLength(1);
+  });
+});
+
+describe('HRD screening has no testimonials', () => {
+  it('never renders the testimonial form on an HRD or screening page', () => {
+    const pagesDir = dirname(fileURLToPath(import.meta.url));
+    const hrdPages = [
+      ...readdirSync(pagesDir).filter((name) => /^(Hrd|Screening).*\.tsx$/.test(name)),
+      ...readdirSync(join(pagesDir, 'admin'))
+        .filter((name) => /Screening.*\.tsx$/.test(name))
+        .map((name) => join('admin', name)),
+    ].filter((name) => !name.endsWith('.test.tsx'));
+
+    expect(hrdPages.length).toBeGreaterThan(0);
+    for (const page of hrdPages) {
+      const source = readFileSync(join(pagesDir, page), 'utf8');
+      expect(source, page).not.toMatch(/TestimonialForm|\/api\/testimonials/);
+    }
   });
 });

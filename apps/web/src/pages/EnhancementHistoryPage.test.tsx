@@ -233,6 +233,9 @@ describe('enhancement history', () => {
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(
       '/api/cv/enhancements/enh-1',
     );
+    expect(
+      screen.getByPlaceholderText('Apa yang membantu dari hasil peningkatan CV ini?'),
+    ).toBeInTheDocument();
   });
 
   it('explains a deleted source CV instead of showing an empty Before panel', async () => {
@@ -252,6 +255,7 @@ describe('enhancement history', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /unduh pdf/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/peningkatan selesai/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
   });
 
   it('says an unfinished enhancement is still processing', async () => {
@@ -262,6 +266,7 @@ describe('enhancement history', () => {
       await screen.findByRole('heading', { name: /peningkatan masih diproses/i }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /unduh pdf/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
   });
 
   it('shows not found for an enhancement the API refuses, such as another account', async () => {

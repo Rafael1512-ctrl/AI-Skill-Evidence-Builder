@@ -1,8 +1,15 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { publicTestimonialListSchema, testimonialSchema } from '@aseb/shared';
+import {
+  TESTIMONIAL_ALREADY_SUBMITTED,
+  moderationTestimonialListSchema,
+  publicTestimonialListSchema,
+  testimonialSchema,
+} from '@aseb/shared';
 
 import { resetRateLimits } from '../src/middleware/rate-limit.js';
 import { bearer, signUpDevUser, type DevSession } from './helpers/auth.js';
@@ -11,10 +18,14 @@ import { stopTestDatabase, useTestDatabase } from './helpers/db.js';
 /**
  * Testimonials end to end against PGlite.
  *
- * The product promise under test: a review is private until an admin approves it, the public
- * list can never leak a pending or rejected one, moderation is server-enforced, and the
- * display name never falls back to the account email.
+ * The product promise under test: every review is tied to exactly one finished CV audit or CV
+ * enhancement of its author, HRD screening has no testimonials, a review is private until an
+ * admin approves it, the public list never leaks a pending or rejected one, moderation is
+ * server-enforced, and the display name never falls back to the account email.
  */
+
+type AuditStatus = 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+type EnhancementStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'REFUNDED';
 
 describe('testimonials API', () => {
   let ctx: Awaited<ReturnType<typeof useTestDatabase>>;
@@ -41,12 +52,44 @@ describe('testimonials API', () => {
     return { ...target, role: 'ADMIN' };
   }
 
+  async function auditJob(status: AuditStatus = 'COMPLETED', userId = session.userId) {
+    return ctx.prisma.cvAuditJob.create({
+      data: {
+        userId,
+        status,
+        mode: 'FREE',
+        reservationId: `test-${randomUUID()}`,
+        freeAuditsUsed: 1,
+        paidAuditCredits: 0,
+        resetsAt: new Date(Date.now() + 86_400_000),
+        completedAt: status === 'COMPLETED' ? new Date() : null,
+      },
+    });
+  }
+
+  async function enhancement(status: EnhancementStatus = 'COMPLETED', userId = session.userId) {
+    return ctx.prisma.cvEnhancement.create({
+      data: {
+        userId,
+        status,
+        options: {},
+        templateKey: 'ATS_MINIMAL',
+        completedAt: status === 'COMPLETED' ? new Date() : null,
+      },
+    });
+  }
+
   function submit(body: object, target: DevSession = session) {
     return request(app).post('/api/testimonials').set(bearer(target)).send(body);
   }
 
-  function publicList() {
-    return request(app).get('/api/testimonials?page=1&pageSize=10');
+  async function submitForNewAudit(comment: string, rating = 5, target: DevSession = session) {
+    const job = await auditJob('COMPLETED', target.userId);
+    return submit({ category: 'AUDIT', auditJobId: job.id, rating, comment }, target);
+  }
+
+  function publicList(query = '') {
+    return request(app).get(`/api/testimonials?page=1&pageSize=10${query}`);
   }
 
   function moderate(testimonialId: string, status: string, target: DevSession = session) {
@@ -57,18 +100,36 @@ describe('testimonials API', () => {
   }
 
   it('requires a session to submit and keeps a review private until approved', async () => {
+    const job = await auditJob();
     expect(
-      (await request(app).post('/api/testimonials').send({ rating: 5, comment: 'Bagus sekali!' }))
-        .status,
+      (
+        await request(app)
+          .post('/api/testimonials')
+          .send({ category: 'AUDIT', auditJobId: job.id, rating: 5, comment: 'Bagus sekali!' })
+      ).status,
     ).toBe(401);
 
-    const created = await submit({ rating: 5, comment: 'Membantu sekali menyusun ulang CV.' });
+    const created = await submit({
+      category: 'AUDIT',
+      auditJobId: job.id,
+      rating: 5,
+      comment: 'Membantu sekali menyusun ulang CV.',
+    });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(testimonialSchema.safeParse(created.body.data.testimonial).success).toBe(true);
-    expect(created.body.data.testimonial).toMatchObject({ status: 'PENDING', rating: 5 });
+    expect(created.body.data.testimonial).toMatchObject({
+      status: 'PENDING',
+      rating: 5,
+      category: 'AUDIT',
+    });
     // The fallback is the profile name, never the account email.
     expect(created.body.data.testimonial.displayName).toBe('Pengguna Uji');
     expect(created.body.data.testimonial.displayName).not.toContain('@');
+
+    const stored = await ctx.prisma.testimonial.findUnique({
+      where: { id: created.body.data.testimonial.id },
+    });
+    expect(stored).toMatchObject({ category: 'AUDIT', auditJobId: job.id, enhancementId: null });
 
     const before = await publicList();
     expect(before.status).toBe(200);
@@ -77,12 +138,205 @@ describe('testimonials API', () => {
 
     // The author can see their own review and its status while it waits.
     const mine = await request(app).get('/api/testimonials/mine').set(bearer(session));
-    expect(mine.body.data.testimonials.items[0]).toMatchObject({ status: 'PENDING' });
+    expect(mine.body.data.testimonials.items[0]).toMatchObject({
+      status: 'PENDING',
+      category: 'AUDIT',
+    });
   });
 
-  it('publishes an approved review and hides a rejected one', async () => {
-    const first = await submit({ rating: 5, comment: 'Alur auditnya jelas dan cepat.' });
-    const second = await submit({ rating: 2, comment: 'Masih ada bagian yang membingungkan.' });
+  it('creates an ENHANCEMENT testimonial tied to a completed enhancement', async () => {
+    const completed = await enhancement();
+
+    const created = await submit({
+      category: 'ENHANCEMENT',
+      enhancementId: completed.id,
+      rating: 5,
+      comment: 'Hasilnya sesuai CV saya tanpa tambahan aneh.',
+      displayName: 'Siti R.',
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.data.testimonial).toMatchObject({
+      category: 'ENHANCEMENT',
+      status: 'PENDING',
+      displayName: 'Siti R.',
+    });
+
+    const stored = await ctx.prisma.testimonial.findUnique({
+      where: { id: created.body.data.testimonial.id },
+    });
+    expect(stored).toMatchObject({
+      category: 'ENHANCEMENT',
+      enhancementId: completed.id,
+      auditJobId: null,
+      displayName: 'Siti R.',
+    });
+  });
+
+  it("refuses another user's audit or enhancement with 404", async () => {
+    const other = await signUpDevUser(app);
+    const foreignAudit = await auditJob('COMPLETED', other.userId);
+    const foreignEnhancement = await enhancement('COMPLETED', other.userId);
+
+    const audit = await submit({
+      category: 'AUDIT',
+      auditJobId: foreignAudit.id,
+      rating: 5,
+      comment: 'Ulasan untuk audit orang lain.',
+    });
+    expect(audit.status).toBe(404);
+
+    const enhance = await submit({
+      category: 'ENHANCEMENT',
+      enhancementId: foreignEnhancement.id,
+      rating: 5,
+      comment: 'Ulasan untuk hasil orang lain.',
+    });
+    expect(enhance.status).toBe(404);
+
+    // A source that does not exist at all answers the same way.
+    const missing = await submit({
+      category: 'AUDIT',
+      auditJobId: 'does-not-exist',
+      rating: 5,
+      comment: 'Ulasan untuk audit yang tidak ada.',
+    });
+    expect(missing.status).toBe(404);
+    expect(await ctx.prisma.testimonial.count()).toBe(0);
+  });
+
+  it('refuses an audit or enhancement that is not COMPLETED with 409', async () => {
+    for (const status of ['QUEUED', 'PROCESSING', 'FAILED'] as const) {
+      resetRateLimits();
+      const job = await auditJob(status);
+      const response = await submit({
+        category: 'AUDIT',
+        auditJobId: job.id,
+        rating: 4,
+        comment: 'Ulasan untuk audit yang belum selesai.',
+      });
+      expect(response.status, status).toBe(409);
+    }
+
+    for (const status of ['PENDING', 'PROCESSING', 'FAILED', 'REFUNDED'] as const) {
+      resetRateLimits();
+      const row = await enhancement(status);
+      const response = await submit({
+        category: 'ENHANCEMENT',
+        enhancementId: row.id,
+        rating: 4,
+        comment: 'Ulasan untuk hasil yang belum selesai.',
+      });
+      expect(response.status, status).toBe(409);
+      expect(response.body.error?.details?.reason).not.toBe(TESTIMONIAL_ALREADY_SUBMITTED);
+    }
+    expect(await ctx.prisma.testimonial.count()).toBe(0);
+  });
+
+  it('refuses a category/source mismatch, a missing source and two sources with 400', async () => {
+    const job = await auditJob();
+    const completed = await enhancement();
+    const comment = 'Komentar yang cukup panjang untuk lolos.';
+
+    const cases: Array<[string, object]> = [
+      ['audit with enhancementId', { category: 'AUDIT', enhancementId: completed.id }],
+      ['enhancement with auditJobId', { category: 'ENHANCEMENT', auditJobId: job.id }],
+      ['audit without a source', { category: 'AUDIT' }],
+      ['enhancement without a source', { category: 'ENHANCEMENT' }],
+      ['no category and no source', {}],
+      [
+        'audit with both sources',
+        { category: 'AUDIT', auditJobId: job.id, enhancementId: completed.id },
+      ],
+      [
+        'enhancement with both sources',
+        { category: 'ENHANCEMENT', auditJobId: job.id, enhancementId: completed.id },
+      ],
+      ['blank auditJobId', { category: 'AUDIT', auditJobId: '' }],
+    ];
+
+    for (const [label, source] of cases) {
+      // Every attempt counts against the daily submission limit; this test is about validation.
+      resetRateLimits();
+      const response = await submit({ ...source, rating: 5, comment });
+      expect(response.status, label).toBe(400);
+    }
+    expect(await ctx.prisma.testimonial.count()).toBe(0);
+  });
+
+  it('refuses the HRD category and any unknown category with 400', async () => {
+    const job = await auditJob();
+    for (const category of ['HRD', 'SCREENING', 'audit', 'OTHER']) {
+      const response = await submit({
+        category,
+        auditJobId: job.id,
+        rating: 5,
+        comment: 'Komentar yang cukup panjang untuk lolos.',
+      });
+      expect(response.status, category).toBe(400);
+    }
+    expect(await ctx.prisma.testimonial.count()).toBe(0);
+  });
+
+  it('refuses a second review of the same audit or enhancement with 409', async () => {
+    const job = await auditJob();
+    const completed = await enhancement();
+
+    const audit = { category: 'AUDIT', auditJobId: job.id, rating: 5 };
+    const enhance = { category: 'ENHANCEMENT', enhancementId: completed.id, rating: 5 };
+
+    expect((await submit({ ...audit, comment: 'Ulasan pertama untuk audit.' })).status).toBe(201);
+    expect((await submit({ ...enhance, comment: 'Ulasan pertama untuk hasil.' })).status).toBe(
+      201,
+    );
+
+    const secondAudit = await submit({ ...audit, comment: 'Ulasan kedua untuk audit sama.' });
+    expect(secondAudit.status).toBe(409);
+    expect(secondAudit.body.error.details).toEqual({ reason: TESTIMONIAL_ALREADY_SUBMITTED });
+
+    const secondEnhance = await submit({ ...enhance, comment: 'Ulasan kedua untuk hasil sama.' });
+    expect(secondEnhance.status).toBe(409);
+    expect(secondEnhance.body.error.details).toEqual({ reason: TESTIMONIAL_ALREADY_SUBMITTED });
+
+    expect(await ctx.prisma.testimonial.count()).toBe(2);
+  });
+
+  it('backs the one-review-per-source rule and the category pairing with the database', async () => {
+    const job = await auditJob();
+    const completed = await enhancement();
+    const base = { userId: session.userId, rating: 5, comment: 'Langsung ke database.' };
+
+    await ctx.prisma.testimonial.create({
+      data: { ...base, displayName: 'A', category: 'AUDIT', auditJobId: job.id },
+    });
+    await expect(
+      ctx.prisma.testimonial.create({
+        data: { ...base, displayName: 'B', category: 'AUDIT', auditJobId: job.id },
+      }),
+    ).rejects.toThrow();
+
+    // The CHECK constraint refuses an id that contradicts the category.
+    await expect(
+      ctx.prisma.testimonial.create({
+        data: { ...base, displayName: 'C', category: 'AUDIT', enhancementId: completed.id },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      ctx.prisma.testimonial.create({
+        data: { ...base, displayName: 'D', category: null, enhancementId: completed.id },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('publishes an approved review, hides a rejected one and filters by category', async () => {
+    const first = await submitForNewAudit('Alur auditnya jelas dan cepat.');
+    const second = await submitForNewAudit('Masih ada bagian yang membingungkan.', 2);
+    const completed = await enhancement();
+    const third = await submit({
+      category: 'ENHANCEMENT',
+      enhancementId: completed.id,
+      rating: 4,
+      comment: 'Peningkatannya tetap jujur pada isi CV.',
+    });
     const admin = await makeAdmin();
 
     const approved = await moderate(first.body.data.testimonial.id, 'APPROVED', admin);
@@ -93,16 +347,61 @@ describe('testimonials API', () => {
     const rejected = await moderate(second.body.data.testimonial.id, 'REJECTED', admin);
     expect(rejected.body.data.testimonial.status).toBe('REJECTED');
 
+    expect((await moderate(third.body.data.testimonial.id, 'APPROVED', admin)).status).toBe(200);
+
     const published = await publicList();
-    expect(published.body.data.testimonials.total).toBe(1);
-    const [item] = published.body.data.testimonials.items;
-    expect(item).toMatchObject({ rating: 5, comment: 'Alur auditnya jelas dan cepat.' });
-    // The public shape never exposes the moderation status.
-    expect(item).not.toHaveProperty('status');
+    expect(published.body.data.testimonials.total).toBe(2);
+    for (const item of published.body.data.testimonials.items) {
+      // The public shape never exposes the moderation status or the reviewed result.
+      expect(item).not.toHaveProperty('status');
+      expect(item).not.toHaveProperty('auditJobId');
+      expect(item).not.toHaveProperty('enhancementId');
+      expect(item).not.toHaveProperty('source');
+    }
+    expect(
+      published.body.data.testimonials.items.map((item: { comment: string }) => item.comment),
+    ).not.toContain('Masih ada bagian yang membingungkan.');
+
+    const audits = await publicList('&category=AUDIT');
+    expect(audits.status).toBe(200);
+    expect(audits.body.data.testimonials.total).toBe(1);
+    expect(audits.body.data.testimonials.items[0]).toMatchObject({
+      category: 'AUDIT',
+      comment: 'Alur auditnya jelas dan cepat.',
+    });
+
+    const enhancements = await publicList('&category=ENHANCEMENT');
+    expect(enhancements.body.data.testimonials.total).toBe(1);
+    expect(enhancements.body.data.testimonials.items[0]).toMatchObject({
+      category: 'ENHANCEMENT',
+    });
+
+    expect((await publicList('&category=HRD')).status).toBe(400);
+
+    const mineAudits = await request(app)
+      .get('/api/testimonials/mine?category=AUDIT')
+      .set(bearer(admin));
+    expect(mineAudits.body.data.testimonials.total).toBe(2);
   });
 
-  it('enforces moderation server-side', async () => {
-    const created = await submit({ rating: 4, comment: 'Ringkas dan mudah dipahami.' });
+  it('keeps a legacy review without a source visible to moderation but out of category filters', async () => {
+    await ctx.prisma.testimonial.create({
+      data: {
+        userId: session.userId,
+        rating: 4,
+        comment: 'Testimoni lama sebelum ada kategori.',
+        displayName: 'Lama',
+        status: 'APPROVED',
+      },
+    });
+
+    const all = await publicList();
+    expect(all.body.data.testimonials.items[0]).toMatchObject({ category: null });
+    expect((await publicList('&category=AUDIT')).body.data.testimonials.total).toBe(0);
+  });
+
+  it('enforces moderation server-side and shows a CV-free source summary', async () => {
+    const created = await submitForNewAudit('Ringkas dan mudah dipahami.', 4);
     const id = created.body.data.testimonial.id as string;
 
     expect(
@@ -111,6 +410,7 @@ describe('testimonials API', () => {
     ).toBe(401);
     expect((await moderate(id, 'APPROVED')).status).toBe(403);
 
+    expect((await request(app).get('/api/testimonials/moderation')).status).toBe(401);
     const queue = await request(app).get('/api/testimonials/moderation').set(bearer(session));
     expect(queue.status).toBe(403);
 
@@ -119,80 +419,40 @@ describe('testimonials API', () => {
       .get('/api/testimonials/moderation?status=PENDING')
       .set(bearer(admin));
     expect(adminQueue.status).toBe(200);
+    expect(moderationTestimonialListSchema.safeParse(adminQueue.body.data.testimonials).success).toBe(
+      true,
+    );
     expect(adminQueue.body.data.testimonials.total).toBe(1);
+    const [item] = adminQueue.body.data.testimonials.items;
+    expect(item.category).toBe('AUDIT');
+    expect(Object.keys(item.source).sort()).toEqual(['completedAt', 'id']);
+
+    const enhancementsOnly = await request(app)
+      .get('/api/testimonials/moderation?category=ENHANCEMENT')
+      .set(bearer(admin));
+    expect(enhancementsOnly.body.data.testimonials.total).toBe(0);
+    expect(
+      (await request(app).get('/api/testimonials/moderation?category=HRD').set(bearer(admin)))
+        .status,
+    ).toBe(400);
   });
 
   it('validates the payload and refuses an unknown moderation status', async () => {
-    expect((await submit({ rating: 6, comment: 'Terlalu tinggi nilainya.' })).status).toBe(400);
-    expect((await submit({ rating: 4, comment: 'pendek' })).status).toBe(400);
+    const job = await auditJob();
+    const source = { category: 'AUDIT', auditJobId: job.id };
+    expect((await submit({ ...source, rating: 6, comment: 'Terlalu tinggi nilainya.' })).status).toBe(
+      400,
+    );
+    expect((await submit({ ...source, rating: 0, comment: 'Terlalu rendah nilainya.' })).status).toBe(
+      400,
+    );
+    expect((await submit({ ...source, rating: 4, comment: 'pendek' })).status).toBe(400);
+    expect((await submit({ ...source, rating: 4, comment: 'x'.repeat(1001) })).status).toBe(400);
 
-    const created = await submit({ rating: 4, comment: 'Cukup membantu proses saya.' });
+    const created = await submit({ ...source, rating: 4, comment: 'Cukup membantu proses saya.' });
     const admin = await makeAdmin();
     expect((await moderate(created.body.data.testimonial.id, 'SHADOW_BANNED', admin)).status).toBe(
       400,
     );
-  });
-
-  it('ties a review to a completed enhancement and refuses duplicates or other users', async () => {
-    const completed = await ctx.prisma.cvEnhancement.create({
-      data: {
-        userId: session.userId,
-        status: 'COMPLETED',
-        options: {},
-        templateKey: 'ATS_MINIMAL',
-      },
-    });
-    const pending = await ctx.prisma.cvEnhancement.create({
-      data: { userId: session.userId, status: 'PENDING', options: {}, templateKey: 'ATS_MINIMAL' },
-    });
-    const other = await signUpDevUser(app);
-    const foreign = await ctx.prisma.cvEnhancement.create({
-      data: { userId: other.userId, status: 'COMPLETED', options: {}, templateKey: 'ATS_MINIMAL' },
-    });
-
-    const created = await submit({
-      rating: 5,
-      comment: 'Hasilnya sesuai CV saya tanpa tambahan aneh.',
-      enhancementId: completed.id,
-      displayName: 'Siti R.',
-    });
-    expect(created.status).toBe(201);
-    expect(created.body.data.testimonial.id).toBeTruthy();
-
-    // The stored display name is what the author chose.
-    const stored = await ctx.prisma.testimonial.findUnique({
-      where: { id: created.body.data.testimonial.id },
-    });
-    expect(stored?.displayName).toBe('Siti R.');
-    expect(stored?.enhancementId).toBe(completed.id);
-
-    // One review per enhancement, nothing unverifiable, nothing about someone else.
-    expect(
-      (
-        await submit({
-          rating: 5,
-          comment: 'Ulasan kedua untuk hasil yang sama.',
-          enhancementId: completed.id,
-        })
-      ).status,
-    ).toBe(409);
-    expect(
-      (
-        await submit({
-          rating: 5,
-          comment: 'Ulasan untuk hasil orang lain.',
-          enhancementId: foreign.id,
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (
-        await submit({
-          rating: 5,
-          comment: 'Ulasan untuk hasil yang belum selesai.',
-          enhancementId: pending.id,
-        })
-      ).status,
-    ).toBe(409);
   });
 });

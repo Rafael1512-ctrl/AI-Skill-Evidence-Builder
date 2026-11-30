@@ -166,13 +166,50 @@ remaining CVs, and refunded credits once the active CV finishes.
 
 ### Testimonials
 
-| Method | Path                                      | Auth    | Notes                                                                                                                |
-| ------ | ----------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/testimonials`                           | –       | Approved only, newest first; the public shape has no status                                                          |
-| POST   | `/testimonials`                           | session | Creates a `PENDING` review; optional `enhancementId` must be the caller's own completed enhancement, reviewable once |
-| GET    | `/testimonials/mine`                      | session | The caller's own reviews, status included                                                                            |
-| GET    | `/testimonials/moderation`                | admin   | Moderation queue, optionally filtered by `status`                                                                    |
-| PATCH  | `/testimonials/:testimonialId/moderation` | admin   | `APPROVED` or `REJECTED`; records the moderator and the time                                                         |
+| Method | Path                                      | Auth    | Notes                                                                                                  |
+| ------ | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ |
+| GET    | `/testimonials`                           | –       | Approved only, newest first; optional `?category=AUDIT\|ENHANCEMENT`; the public shape has no status   |
+| POST   | `/testimonials`                           | session | Creates a `PENDING` review of one finished CV audit or CV enhancement of the caller (rules below)      |
+| GET    | `/testimonials/mine`                      | session | The caller's own reviews, status included; optional `?category=`                                       |
+| GET    | `/testimonials/moderation`                | admin   | Moderation queue, optionally filtered by `status` and/or `category`; includes a CV-free `source` block |
+| PATCH  | `/testimonials/:testimonialId/moderation` | admin   | `APPROVED` or `REJECTED`; records the moderator and the time                                           |
+
+**Categories.** A testimonial reviews exactly one finished result: `AUDIT` (a `CvAuditJob`) or
+`ENHANCEMENT` (a `CvEnhancement`). HRD screening has no testimonials; `HRD` or any other category
+is a `400`.
+
+`POST /testimonials` body:
+
+```json
+{
+  "category": "AUDIT",
+  "auditJobId": "<audit job id>",
+  "rating": 5,
+  "comment": "10–1000 characters",
+  "displayName": "optional, max 80"
+}
+```
+
+For `ENHANCEMENT`, send `enhancementId` instead of `auditJobId`.
+
+| Situation                                                                                    | Status |
+| -------------------------------------------------------------------------------------------- | ------ |
+| Unknown category (including `HRD`), no source id, both ids, or an id that contradicts the category | 400    |
+| Rating outside 1–5, comment shorter than 10 or longer than 1000 characters                   | 400    |
+| Source does not exist **or belongs to another account** (existence is not revealed)          | 404    |
+| Source exists but is not `COMPLETED`                                                         | 409    |
+| The caller already reviewed this source (`error.details.reason = "TESTIMONIAL_ALREADY_SUBMITTED"`) | 409    |
+| More than 5 submissions by the account in 24 hours (existing limit, counts every attempt)    | 429    |
+
+Every DTO (`testimonialSchema`, `publicTestimonialSchema`, `/mine`, moderation, `POST` response)
+carries `category`. It is `null` only for legacy rows written before categories existed that were
+never linked to a result (see `docs/DATABASE.md`). The moderation item also carries
+`source: { id, completedAt } | null`: the reviewed result's id and completion time, never CV
+text, file names or AI output.
+
+`GET /cv/analyses/:analysisId` now includes `auditJobId`: the id of the `COMPLETED` audit job that
+produced the analysis, or `null` (older analyses), so the audit history page can offer an `AUDIT`
+testimonial.
 
 `displayName` falls back to the profile name and never to the account email.
 

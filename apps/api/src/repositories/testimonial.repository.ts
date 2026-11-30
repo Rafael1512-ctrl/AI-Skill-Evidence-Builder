@@ -1,7 +1,36 @@
-import type { Testimonial, TestimonialStatus, User } from '../generated/prisma/client.js';
+import type {
+  Prisma,
+  Testimonial,
+  TestimonialCategory,
+  TestimonialStatus,
+} from '../generated/prisma/client.js';
 import { getPrisma } from '../db/prisma.js';
 
-export type TestimonialWithModerator = Testimonial & { moderatedByUser: User | null };
+/**
+ * A testimonial with just enough of its reviewed result for the moderation queue: the id and
+ * completion time, never the CV text, file name or AI output.
+ */
+export type TestimonialWithSource = Testimonial & {
+  auditJob: { id: string; completedAt: Date | null } | null;
+  enhancement: { id: string; completedAt: Date | null } | null;
+};
+
+/** Thrown by `create` when the (user, source) unique index rejects a second review. */
+export class DuplicateTestimonialError extends Error {
+  constructor() {
+    super('Duplicate testimonial for the same source.');
+    this.name = 'DuplicateTestimonialError';
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
 
 /**
  * Testimonial persistence.
@@ -11,51 +40,72 @@ export type TestimonialWithModerator = Testimonial & { moderatedByUser: User | n
  * rejected testimonial can never leak through a forgotten filter.
  */
 export class TestimonialRepository {
+  /**
+   * Inserts a PENDING review. The unique indexes on (user, audit job) and (user, enhancement)
+   * are the final word on duplicates: a race past the service's pre-check surfaces as
+   * `DuplicateTestimonialError` instead of a raw Prisma error.
+   */
   async create(input: {
     userId: string;
+    category: TestimonialCategory;
+    auditJobId: string | null;
+    enhancementId: string | null;
     rating: number;
     comment: string;
     displayName: string;
-    enhancementId: string | null;
   }): Promise<Testimonial> {
-    return getPrisma().testimonial.create({
-      data: {
-        userId: input.userId,
-        rating: input.rating,
-        comment: input.comment,
-        displayName: input.displayName,
-        enhancementId: input.enhancementId,
-        status: 'PENDING',
-      },
-    });
+    try {
+      return await getPrisma().testimonial.create({
+        data: {
+          userId: input.userId,
+          category: input.category,
+          auditJobId: input.auditJobId,
+          enhancementId: input.enhancementId,
+          rating: input.rating,
+          comment: input.comment,
+          displayName: input.displayName,
+          status: 'PENDING',
+        },
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new DuplicateTestimonialError();
+      throw error;
+    }
   }
 
   async findById(id: string): Promise<Testimonial | null> {
     return getPrisma().testimonial.findUnique({ where: { id } });
   }
 
-  /**
-   * An existing testimonial for the same enhancement.
-   *
-   * Used to refuse a second review of the same enhancement rather than letting one user fill
-   * the moderation queue with duplicates.
-   */
-  async findByEnhancement(input: {
+  /** An existing review by this user of the same audit job or enhancement. */
+  async findBySource(input: {
     userId: string;
-    enhancementId: string;
+    auditJobId: string | null;
+    enhancementId: string | null;
   }): Promise<Testimonial | null> {
-    return getPrisma().testimonial.findFirst({
-      where: { userId: input.userId, enhancementId: input.enhancementId },
-      orderBy: { createdAt: 'desc' },
-    });
+    if (input.auditJobId) {
+      return getPrisma().testimonial.findFirst({
+        where: { userId: input.userId, auditJobId: input.auditJobId },
+      });
+    }
+    if (input.enhancementId) {
+      return getPrisma().testimonial.findFirst({
+        where: { userId: input.userId, enhancementId: input.enhancementId },
+      });
+    }
+    return null;
   }
 
-  /** Public list: approved only, newest first. */
-  async listApproved(input: { skip: number; take: number }): Promise<{
-    items: Testimonial[];
-    total: number;
-  }> {
-    const where = { status: 'APPROVED' as TestimonialStatus };
+  /** Public list: approved only, newest first, optionally one category. */
+  async listApproved(input: {
+    category?: TestimonialCategory | undefined;
+    skip: number;
+    take: number;
+  }): Promise<{ items: Testimonial[]; total: number }> {
+    const where: Prisma.TestimonialWhereInput = {
+      status: 'APPROVED' as TestimonialStatus,
+      ...(input.category ? { category: input.category } : {}),
+    };
     const [items, total] = await Promise.all([
       getPrisma().testimonial.findMany({
         where,
@@ -68,11 +118,16 @@ export class TestimonialRepository {
     return { items, total };
   }
 
-  async listByUser(input: { userId: string; skip: number; take: number }): Promise<{
-    items: Testimonial[];
-    total: number;
-  }> {
-    const where = { userId: input.userId };
+  async listByUser(input: {
+    userId: string;
+    category?: TestimonialCategory | undefined;
+    skip: number;
+    take: number;
+  }): Promise<{ items: Testimonial[]; total: number }> {
+    const where: Prisma.TestimonialWhereInput = {
+      userId: input.userId,
+      ...(input.category ? { category: input.category } : {}),
+    };
     const [items, total] = await Promise.all([
       getPrisma().testimonial.findMany({
         where,
@@ -88,14 +143,19 @@ export class TestimonialRepository {
   /** Moderation queue: every status, optionally filtered, oldest first so nothing starves. */
   async listForModeration(input: {
     status?: TestimonialStatus | undefined;
+    category?: TestimonialCategory | undefined;
     skip: number;
     take: number;
-  }): Promise<{ items: TestimonialWithModerator[]; total: number }> {
-    const where = input.status ? { status: input.status } : {};
+  }): Promise<{ items: TestimonialWithSource[]; total: number }> {
+    const where: Prisma.TestimonialWhereInput = {
+      ...(input.status ? { status: input.status } : {}),
+      ...(input.category ? { category: input.category } : {}),
+    };
+    const sourceSelect = { select: { id: true, completedAt: true } } as const;
     const [items, total] = await Promise.all([
       getPrisma().testimonial.findMany({
         where,
-        include: { moderatedByUser: true },
+        include: { auditJob: sourceSelect, enhancement: sourceSelect },
         orderBy: { createdAt: 'asc' },
         skip: input.skip,
         take: input.take,

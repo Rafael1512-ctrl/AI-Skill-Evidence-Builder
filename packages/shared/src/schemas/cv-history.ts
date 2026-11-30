@@ -55,6 +55,12 @@ export const cvAnalysisDetailSchema = z.object({
   kind: cvHistoryAnalysisKindSchema,
   atsScore: z.number().int().min(0).max(100),
   result: cvAuditResultSchema,
+  /**
+   * The COMPLETED audit job that produced this analysis, or `null` when there is none (e.g.
+   * analyses stored before audits ran as jobs). Only a non-null id can be reviewed with a
+   * testimonial.
+   */
+  auditJobId: z.string().nullable(),
   createdAt: z.string(),
 });
 

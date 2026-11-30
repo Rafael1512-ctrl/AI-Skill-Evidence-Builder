@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import {
   createTestimonialSchema,
-  paginationQuerySchema,
   shortTextSchema,
+  testimonialListQuerySchema,
   testimonialModerationQuerySchema,
   testimonialModerationSchema,
 } from '@aseb/shared';
@@ -35,7 +35,11 @@ const TESTIMONIAL_DAILY_LIMIT = 5;
  */
 export const testimonialRouter = Router();
 
-testimonialRouter.get('/', validate({ query: paginationQuerySchema }), listPublicTestimonials);
+testimonialRouter.get(
+  '/',
+  validate({ query: testimonialListQuerySchema }),
+  listPublicTestimonials,
+);
 testimonialRouter.get(
   '/moderation',
   requireAuth(),
@@ -46,7 +50,7 @@ testimonialRouter.get(
 testimonialRouter.get(
   '/mine',
   requireAuth(),
-  validate({ query: paginationQuerySchema }),
+  validate({ query: testimonialListQuerySchema }),
   listMyTestimonials,
 );
 testimonialRouter.post(

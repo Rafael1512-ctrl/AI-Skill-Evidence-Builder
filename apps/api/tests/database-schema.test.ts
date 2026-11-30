@@ -169,6 +169,60 @@ describe('database schema', () => {
     }
   });
 
+  it('backfills testimonial categories without inventing a source', async () => {
+    const database = new PGlite();
+    await database.waitReady;
+    try {
+      const folders = readdirSync(migrationsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort();
+      const categoryMigration = '20261130000000_testimonial_categories';
+      const previousMigrations = folders
+        .filter((folder) => folder < categoryMigration)
+        .map((folder) => readFileSync(join(migrationsDir, folder, 'migration.sql'), 'utf8'))
+        .join('\n');
+
+      await database.exec(previousMigrations);
+      await database.exec(`
+        INSERT INTO "users" ("id", "email", "updated_at")
+        VALUES ('legacy-user', 'legacy@example.com', CURRENT_TIMESTAMP);
+        INSERT INTO "cv_enhancements" ("id", "user_id", "status", "options", "updated_at")
+        VALUES ('legacy-enhancement', 'legacy-user', 'COMPLETED', '{}', CURRENT_TIMESTAMP);
+        INSERT INTO "testimonials" (
+          "id", "user_id", "rating", "comment", "display_name", "enhancement_id", "updated_at"
+        ) VALUES
+          ('linked', 'legacy-user', 5, 'Ulasan untuk peningkatan.', 'A', 'legacy-enhancement', CURRENT_TIMESTAMP),
+          ('unlinked', 'legacy-user', 4, 'Ulasan tanpa sumber.', 'B', NULL, CURRENT_TIMESTAMP);
+      `);
+      await database.exec(
+        readFileSync(join(migrationsDir, categoryMigration, 'migration.sql'), 'utf8'),
+      );
+
+      const migrated = await database.query<{
+        id: string;
+        category: string | null;
+        audit_job_id: string | null;
+        enhancement_id: string | null;
+      }>(
+        `SELECT "id", "category", "audit_job_id", "enhancement_id" FROM "testimonials" ORDER BY "id"`,
+      );
+
+      expect(migrated.rows).toEqual([
+        {
+          id: 'linked',
+          category: 'ENHANCEMENT',
+          audit_job_id: null,
+          enhancement_id: 'legacy-enhancement',
+        },
+        // No guessed link: an unlinked legacy review stays uncategorised.
+        { id: 'unlinked', category: null, audit_job_id: null, enhancement_id: null },
+      ]);
+    } finally {
+      await database.close();
+    }
+  });
+
   it('creates one table per mapped model', () => {
     const tables = mappedTables(schema);
     const createdTables = [...migration.matchAll(/CREATE TABLE "([^"]+)"/g)].map(
@@ -212,6 +266,8 @@ describe('database schema', () => {
       'screening_requirements_job_id_sort_order_key',
       'screening_batches_job_id_batch_number_key',
       'screening_criterion_results_candidate_id_requirement_id_key',
+      'testimonials_user_id_audit_job_id_key',
+      'testimonials_user_id_enhancement_id_key',
     ];
 
     for (const index of requiredIndexes) {

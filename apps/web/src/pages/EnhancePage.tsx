@@ -348,7 +348,11 @@ function EnhanceWorkspace({ profile }: { profile: UserProfile }) {
 
       {/* Social proof tied to this finished result; the API keeps it private until moderated. */}
       {detail.data?.status === 'COMPLETED' ? (
-        <TestimonialForm enhancementId={detail.data.id} />
+        <TestimonialForm
+          key={detail.data.id}
+          source={{ category: 'ENHANCEMENT', enhancementId: detail.data.id }}
+          sourceStatus={detail.data.status}
+        />
       ) : null}
 
       <Link

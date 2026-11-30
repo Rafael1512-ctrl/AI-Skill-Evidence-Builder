@@ -119,6 +119,13 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const TESTIMONIAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
 export type TestimonialStatus = (typeof TESTIMONIAL_STATUSES)[number];
 
+/**
+ * What a testimonial reviews: a finished CV audit or a finished CV enhancement. HRD screening
+ * deliberately has no testimonial category, so the contract refuses one.
+ */
+export const TESTIMONIAL_CATEGORIES = ['AUDIT', 'ENHANCEMENT'] as const;
+export type TestimonialCategory = (typeof TESTIMONIAL_CATEGORIES)[number];
+
 /** Stored CV artifacts. */
 export const CV_DOCUMENT_KINDS = ['ORIGINAL', 'ENHANCED'] as const;
 export type CvDocumentKind = (typeof CV_DOCUMENT_KINDS)[number];

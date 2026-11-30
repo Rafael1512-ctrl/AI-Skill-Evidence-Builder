@@ -165,6 +165,12 @@ enum TestimonialStatus {
   REJECTED
 }
 
+/// What a testimonial reviews. HRD screening has no testimonials by design.
+enum TestimonialCategory {
+  AUDIT
+  ENHANCEMENT
+}
+
 enum ReportFormat {
   PDF
   CSV
@@ -587,9 +593,10 @@ model CvAuditJob {
   startedAt   DateTime? @map("started_at")
   completedAt DateTime? @map("completed_at")
 
-  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  document CvDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
-  analysis CvAnalysis?
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document     CvDocument?   @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  analysis     CvAnalysis?
+  testimonials Testimonial[]
 
   @@index([userId, createdAt])
   @@index([status])
@@ -937,6 +944,13 @@ model Testimonial {
 
   status TestimonialStatus @default(PENDING)
 
+  /// AUDIT or ENHANCEMENT. Null only for legacy rows (pre-category) that were never linked to
+  /// a result; those are not re-labelled with a guessed source. New rows always have one.
+  /// A database CHECK (testimonials_category_source_check, migration
+  /// 20261130000000_testimonial_categories) forbids an id that contradicts the category.
+  category TestimonialCategory?
+
+  auditJobId        String?   @map("audit_job_id")
   enhancementId     String?   @map("enhancement_id")
   moderatedByUserId String?   @map("moderated_by_user_id")
   moderatedAt       DateTime? @map("moderated_at")
@@ -946,8 +960,13 @@ model Testimonial {
 
   user            User           @relation("TestimonialAuthor", fields: [userId], references: [id], onDelete: Cascade)
   moderatedByUser User?          @relation("TestimonialModerator", fields: [moderatedByUserId], references: [id], onDelete: SetNull)
+  auditJob        CvAuditJob?    @relation(fields: [auditJobId], references: [id], onDelete: SetNull)
   enhancement     CvEnhancement? @relation(fields: [enhancementId], references: [id], onDelete: SetNull)
 
+  /// One review per user per result.
+  @@unique([userId, auditJobId])
+  @@unique([userId, enhancementId])
   @@index([status, createdAt])
+  @@index([category, status, createdAt])
   @@map("testimonials")
 }

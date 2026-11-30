@@ -108,9 +108,29 @@ function mockSignedInApi(options?: {
   auditBody?: unknown;
   auditStatus?: number;
   usage?: typeof AUDIT_USAGE;
+  job?: unknown;
 }) {
   fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
+    if (url === '/api/testimonials' && init?.method === 'POST') {
+      return jsonResponse(
+        {
+          data: {
+            testimonial: {
+              id: 'testi-1',
+              category: 'AUDIT',
+              rating: 5,
+              comment: 'Audit ini membantu saya merapikan CV.',
+              displayName: 'Siti',
+              status: 'PENDING',
+              createdAt: '2026-09-26T10:01:00.000Z',
+              moderatedAt: null,
+            },
+          },
+        },
+        201,
+      );
+    }
     if (url.startsWith('/api/profile')) {
       return jsonResponse({
         data: {
@@ -123,7 +143,7 @@ function mockSignedInApi(options?: {
       return jsonResponse({ data: options?.usage ?? AUDIT_USAGE });
     }
     if (url.startsWith('/api/cv/audits/')) {
-      return jsonResponse({ data: { audit: COMPLETED_AUDIT } });
+      return jsonResponse({ data: { audit: options?.job ?? COMPLETED_AUDIT } });
     }
     if (url.startsWith('/api/cv/audit')) {
       if (init?.method === 'POST' && options?.auditStatus === undefined) {
@@ -209,6 +229,32 @@ describe('AuditPage', () => {
 
     expect(await screen.findByText('Tambahkan metrik')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/cv/audits/audit-1', expect.anything());
+  });
+
+  it('shows no testimonial form while the audit is still queued', async () => {
+    mockSignedInApi({ job: QUEUED_AUDIT });
+    renderAudit('/audit?auditId=audit-1');
+
+    expect(await screen.findByText(/audit menunggu antrean/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
+  });
+
+  it('offers an AUDIT testimonial for the completed audit job', async () => {
+    const { user } = renderAudit('/audit?auditId=audit-1');
+
+    expect(await screen.findByText('Tambahkan metrik')).toBeInTheDocument();
+    const textarea = screen.getByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?');
+    await user.type(textarea, 'Audit ini membantu saya merapikan CV.');
+    await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
+
+    expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url) === '/api/testimonials' && (init as RequestInit | undefined)?.method === 'POST',
+    );
+    const body = JSON.parse(String((post?.[1] as RequestInit).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ category: 'AUDIT', auditJobId: 'audit-1', rating: 5 });
+    expect(body).not.toHaveProperty('enhancementId');
   });
 
   it('rejects a non-PDF selection before calling the API', async () => {

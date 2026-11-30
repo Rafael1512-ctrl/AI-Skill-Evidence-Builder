@@ -515,6 +515,9 @@ describe('ScreeningJobPage', () => {
     expect(
       screen.getByText(new RegExp(SCREENING_METHODOLOGY_NOTE.slice(0, 40))),
     ).toBeInTheDocument();
+    // HRD screening has no testimonials, even for a completed session.
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Testimoni')).not.toBeInTheDocument();
   });
 
   it('selects a previous batch and loads its results without current-batch actions', async () => {

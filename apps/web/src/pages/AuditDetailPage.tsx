@@ -5,6 +5,7 @@ import { formatDateTimeId } from '@aseb/shared';
 import { AuditResultView } from '../components/AuditResultView.js';
 import { ApiError } from '../lib/api.js';
 import { useAuditDetailQuery } from '../lib/cvHistory.js';
+import { TestimonialForm } from './TestimonialsPage.js';
 
 /** One stored audit, rendered with the same view as a fresh result. */
 export function AuditDetailPage() {
@@ -42,11 +43,20 @@ export function AuditDetailPage() {
 
       {detail.data ? <AuditResultView result={detail.data.result} /> : null}
 
-      <Link to="/audit/history" 
+      {/* The API names the audit job only when it is COMPLETED; older analyses have none. */}
+      {detail.data?.auditJobId ? (
+        <TestimonialForm
+          key={detail.data.auditJobId}
+          source={{ category: 'AUDIT', auditJobId: detail.data.auditJobId }}
+          sourceStatus="COMPLETED"
+        />
+      ) : null}
+
+      <Link
+        to="/audit/history"
         className="w-fit rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-medium text-[var(--color-brand-contrast)]"
       >
         Kembali ke riwayat audit
-        
       </Link>
     </div>
   );

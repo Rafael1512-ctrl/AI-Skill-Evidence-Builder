@@ -12,8 +12,8 @@ import {
   adminUserListSchema,
   adminWebhookEventListSchema,
   featurePricingSchema,
+  moderationTestimonialListResponseSchema,
   publicTestimonialListResponseSchema,
-  testimonialListResponseSchema,
   testimonialResponseSchema,
   type Testimonial as TestimonialDto,
   type TestimonialStatus,
@@ -225,7 +225,7 @@ export function useAdminTestimonialsQuery(status: TestimonialStatus = 'PENDING',
     queryFn: () =>
       apiRequest(`/api/testimonials/moderation?status=${status}&page=${page}&pageSize=20`, {
         token,
-        schema: testimonialListResponseSchema,
+        schema: moderationTestimonialListResponseSchema,
       }),
   });
 }

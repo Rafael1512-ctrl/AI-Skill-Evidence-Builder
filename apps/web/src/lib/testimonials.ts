@@ -6,23 +6,29 @@ import {
   testimonialResponseSchema,
   type CreateTestimonialInput,
   type Testimonial as TestimonialDto,
+  type TestimonialCategory,
 } from '@aseb/shared';
 
 import { apiRequest } from './api.js';
 import { useAuth } from './auth.js';
 
-/** Approved testimonials only; safe to call signed-out. */
-export function usePublicTestimonialsQuery(page = 1, pageSize = 12) {
+/** Approved testimonials only, optionally one category; safe to call signed-out. */
+export function usePublicTestimonialsQuery(
+  page = 1,
+  pageSize = 12,
+  category: TestimonialCategory | null = null,
+) {
   return useQuery({
-    queryKey: ['testimonials', 'public', page, pageSize],
+    queryKey: ['testimonials', 'public', page, pageSize, category],
     queryFn: () =>
-      apiRequest(`/api/testimonials?page=${page}&pageSize=${pageSize}`, {
-        schema: publicTestimonialListResponseSchema,
-      }),
+      apiRequest(
+        `/api/testimonials?page=${page}&pageSize=${pageSize}${category ? `&category=${category}` : ''}`,
+        { schema: publicTestimonialListResponseSchema },
+      ),
   });
 }
 
-/** The caller's own reviews, with status, so the form can show "menunggu moderasi". */
+/** The caller's own reviews, with status, so the page can show "menunggu moderasi". */
 export function useMyTestimonialsQuery(page = 1, pageSize = 20) {
   const { token, status } = useAuth();
 

@@ -6,6 +6,7 @@ import { LIMITS, formatDateTimeId, formatNumber } from '@aseb/shared';
 import { AuditResultView } from '../components/AuditResultView.js';
 import { ApiError } from '../lib/api.js';
 import { useAuditCvMutation, useAuditJobQuery, useAuditUsageQuery } from '../lib/cvAudit.js';
+import { TestimonialForm } from './TestimonialsPage.js';
 
 const MAX_PDF_MB = Math.round(LIMITS.MAX_PDF_BYTES / (1024 * 1024));
 
@@ -199,6 +200,12 @@ export function AuditPage() {
               ? `Audit ini memakai kuota gratis (${job.data.billing.freeAuditsUsed}/${job.data.billing.freeAuditsLimit} hari ini).`
               : `Audit ini memakai ${formatNumber(job.data.billing.creditsCharged)} kredit.`}
           </p>
+          {/* Social proof tied to this finished audit; the API keeps it private until moderated. */}
+          <TestimonialForm
+            key={job.data.auditId}
+            source={{ category: 'AUDIT', auditJobId: job.data.auditId }}
+            sourceStatus={job.data.status}
+          />
         </>
       ) : null}
 

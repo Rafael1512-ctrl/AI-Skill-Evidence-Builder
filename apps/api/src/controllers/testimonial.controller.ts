@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 
 import type {
   CreateTestimonialInput,
-  PaginationQuery,
+  TestimonialListQuery,
   TestimonialModerationInput,
   TestimonialModerationQuery,
 } from '@aseb/shared';
@@ -22,11 +22,12 @@ export async function submitTestimonial(req: Request, res: Response): Promise<vo
 
 /** GET /api/testimonials - public: approved reviews only, no session required. */
 export async function listPublicTestimonials(req: Request, res: Response): Promise<void> {
-  const query = validatedQuery<PaginationQuery>(req);
+  const query = validatedQuery<TestimonialListQuery>(req);
 
   const testimonials = await testimonialService.listPublic({
     page: query.page,
     pageSize: query.pageSize,
+    category: query.category,
   });
 
   res.json({
@@ -38,12 +39,13 @@ export async function listPublicTestimonials(req: Request, res: Response): Promi
 /** GET /api/testimonials/mine - the caller's own reviews, status included. */
 export async function listMyTestimonials(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);
-  const query = validatedQuery<PaginationQuery>(req);
+  const query = validatedQuery<TestimonialListQuery>(req);
 
   const testimonials = await testimonialService.listMine({
     userId: auth.userId,
     page: query.page,
     pageSize: query.pageSize,
+    category: query.category,
   });
 
   res.json({

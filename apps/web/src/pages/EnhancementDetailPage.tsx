@@ -5,6 +5,7 @@ import { formatDateTimeId, type CvEnhancementDetail } from '@aseb/shared';
 import { EnhancementResultView } from '../components/EnhancementResultView.js';
 import { ApiError } from '../lib/api.js';
 import { useEnhancementDetailQuery } from '../lib/cvHistory.js';
+import { TestimonialForm } from './TestimonialsPage.js';
 
 /** Shown instead of a result while queued/processing or after a failed worker attempt. */
 function StatusNotice({
@@ -70,7 +71,14 @@ export function EnhancementDetailPage() {
       ) : null}
 
       {enhancement?.status === 'COMPLETED' ? (
-        <EnhancementResultView enhancement={enhancement} />
+        <>
+          <EnhancementResultView enhancement={enhancement} />
+          <TestimonialForm
+            key={enhancement.id}
+            source={{ category: 'ENHANCEMENT', enhancementId: enhancement.id }}
+            sourceStatus={enhancement.status}
+          />
+        </>
       ) : null}
 
       {enhancement && enhancement.status !== 'COMPLETED' ? (

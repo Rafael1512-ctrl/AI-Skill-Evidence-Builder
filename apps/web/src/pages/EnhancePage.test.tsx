@@ -287,6 +287,76 @@ describe('EnhancePage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/cv/enhancements/enh-1', expect.anything());
   });
 
+  describe('testimonial', () => {
+    function mockEnhancement(enhancement: unknown) {
+      window.localStorage.setItem('aseb.access-token', 'test-token');
+      fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith('/api/profile')) {
+          return jsonResponse({
+            data: {
+              profile: PROFILE,
+              googleLink: { supported: false, reason: null, method: null, redirectTo: null },
+            },
+          });
+        }
+        if (url.startsWith('/api/credits/pricing')) return jsonResponse({ data: PRICING });
+        if (url === '/api/cv/enhancements/enh-1') {
+          return jsonResponse({ data: { enhancement } });
+        }
+        if (url === '/api/testimonials' && init?.method === 'POST') {
+          return jsonResponse(
+            {
+              data: {
+                testimonial: {
+                  id: 'testi-1',
+                  category: 'ENHANCEMENT',
+                  rating: 5,
+                  comment: 'Hasilnya tetap jujur pada isi CV saya.',
+                  displayName: 'Siti',
+                  status: 'PENDING',
+                  createdAt: '2026-09-26T10:01:00.000Z',
+                  moderatedAt: null,
+                },
+              },
+            },
+            201,
+          );
+        }
+        return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found' } }, 404);
+      });
+    }
+
+    it('is not offered while the enhancement is still pending', async () => {
+      mockEnhancement(PENDING_ENHANCEMENT);
+      renderEnhance('/enhance?enhancementId=enh-1');
+
+      expect(await screen.findByText(/menunggu antrean/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
+    });
+
+    it('sends an ENHANCEMENT testimonial for the completed enhancement', async () => {
+      mockEnhancement(ENHANCEMENT);
+      const { user } = renderEnhance('/enhance?enhancementId=enh-1');
+
+      const textarea = await screen.findByPlaceholderText(
+        'Apa yang membantu dari hasil peningkatan CV ini?',
+      );
+      await user.type(textarea, 'Hasilnya tetap jujur pada isi CV saya.');
+      await user.click(screen.getByRole('button', { name: 'Kirim testimoni' }));
+
+      expect(await screen.findByText(/menunggu moderasi/i)).toBeInTheDocument();
+      const post = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          String(url) === '/api/testimonials' &&
+          (init as RequestInit | undefined)?.method === 'POST',
+      );
+      const body = JSON.parse(String((post?.[1] as RequestInit).body)) as Record<string, unknown>;
+      expect(body).toMatchObject({ category: 'ENHANCEMENT', enhancementId: 'enh-1' });
+      expect(body).not.toHaveProperty('auditJobId');
+    });
+  });
+
   describe('links saved on the profile', () => {
     function mockProfileLinks(onSubmit: (body: FormData) => void) {
       window.localStorage.setItem('aseb.access-token', 'test-token');

@@ -386,6 +386,9 @@ dinilai` for an unscored candidate, report export and history). `docs/API.md` an
   (`testimonials` already existed with its moderation columns). Covered by
   `apps/web/src/pages/TestimonialsPage.test.tsx` (4, executed) and
   `tests/testimonials-api.test.ts` (5, written but not executed here).
+  **Extended 2026-11-30 (§8.75):** every testimonial now reviews exactly one finished CV audit
+  (`AUDIT`) or CV enhancement (`ENHANCEMENT`); HRD screening has none. Migration
+  `20261130000000_testimonial_categories`.
 
 - **Phase 18 (Admin) — COMPLETE**: `/api/admin/*` behind `requireAuth()` + `requireAdmin()`
   mounted once on the router, so a route cannot ship unguarded and the role is re-read from the
@@ -1648,6 +1651,37 @@ dev:worker` plus one uploaded batch is enough.
     rows, and removes a row action after success. Cancellation state is process-local and matched by
     job/run/user, so the cancel request must reach the same API instance as the bulk request. No
     database migration was needed.
+75. **Testimonials are categorised by the finished result they review** (2026-11-30, owner
+    request). Exactly two categories exist: `AUDIT` (a `CvAuditJob`) and `ENHANCEMENT` (a
+    `CvEnhancement`). **HRD screening has no testimonials**: no form, category, endpoint or relation,
+    and `HRD`/unknown categories are a `400` from the Zod contract. `POST /api/testimonials` now
+    requires `category` plus the matching id (`auditJobId` or `enhancementId`, never both); the
+    service re-checks the pairing, answers `404` for a missing or another account's source, `409`
+    for a source that is not `COMPLETED`, and `409` with
+    `details.reason = TESTIMONIAL_ALREADY_SUBMITTED` for a second review of the same result.
+    Status stays `PENDING` until an admin moderates; only `APPROVED` is public; the 5/day
+    submission limit is unchanged and counts every attempt. `category` is in every testimonial DTO;
+    `GET /testimonials`, `/mine` and `/moderation` accept `?category=`; the moderation item adds a
+    `source: { id, completedAt }` block with no CV content. `GET /cv/analyses/:id` exposes
+    `auditJobId` (only when that job is `COMPLETED`) so the audit history detail can offer the form.
+    Migration `20261130000000_testimonial_categories` adds the `TestimonialCategory` enum,
+    `category` and `audit_job_id` (FK, `ON DELETE SET NULL`), unique `(user_id, audit_job_id)` and
+    `(user_id, enhancement_id)`, an index on `(category, status, created_at)` and the CHECK
+    `testimonials_category_source_check` (a `CASE`, because an `OR` form let a NULL category pass as
+    UNKNOWN - caught by a test). Backfill: rows already linked to an enhancement become
+    `ENHANCEMENT`; unlinked legacy rows keep `category = NULL` rather than being attached to a
+    guessed source, which is why the column is nullable (`docs/DATABASE.md`). UI: `TestimonialForm`
+    takes `source` + `sourceStatus` and renders nothing unless `COMPLETED`; it appears on
+    `AuditPage`, `AuditDetailPage`, `EnhancePage` and `EnhancementDetailPage` with category-specific
+    title/placeholder, replaces itself with "menunggu moderasi" after success or an "already sent"
+    notice on the duplicate `409`, and ignores repeat submits while pending. `/testimonials` shows
+    "Audit CV"/"Peningkatan CV" badges and a Semua/Audit/Enhancement filter; the admin queue shows
+    the badge and the source id/completion time. Tests: `tests/testimonials-api.test.ts` (12),
+    `tests/database-schema.test.ts` (backfill + unique indexes), `tests/migrate-deploy.test.ts`
+    (4 migrations), `TestimonialsPage.test.tsx` (incl. a static guard that no HRD/screening page
+    imports the form), plus form-visibility cases in the Audit/Enhance page and history tests.
+    Remaining gap: the form learns about a previous review only from the `409`; `/mine` does not
+    expose source ids, so a reload shows the form again until the user submits.
 
 ---
 

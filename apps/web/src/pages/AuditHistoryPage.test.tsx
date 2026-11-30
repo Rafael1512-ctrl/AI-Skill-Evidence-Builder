@@ -196,7 +196,7 @@ describe('audit history', () => {
     expect(screen.queryByText(/belum ada audit tersimpan/i)).not.toBeInTheDocument();
   });
 
-  it('renders a stored audit with the full result view', async () => {
+  it('renders a stored audit with the full result view and an audit testimonial form', async () => {
     mockApi(() =>
       jsonResponse({
         data: {
@@ -204,6 +204,7 @@ describe('audit history', () => {
           kind: 'FREE_AUDIT',
           atsScore: 72,
           result: RESULT,
+          auditJobId: 'job-1',
           createdAt: '2026-09-26T10:00:00.000Z',
         },
       }),
@@ -214,6 +215,28 @@ describe('audit history', () => {
     expect(screen.getByRole('heading', { name: /hasil audit cv/i })).toBeInTheDocument();
     expect(screen.getByText('Struktur pengalaman kerja jelas')).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain('/api/cv/analyses/audit-1');
+    expect(
+      screen.getByPlaceholderText('Bagaimana hasil audit CV ini membantu Anda?'),
+    ).toBeInTheDocument();
+  });
+
+  it('offers no testimonial for a stored analysis without a completed audit job', async () => {
+    mockApi(() =>
+      jsonResponse({
+        data: {
+          id: 'audit-1',
+          kind: 'FREE_AUDIT',
+          atsScore: 72,
+          result: RESULT,
+          auditJobId: null,
+          createdAt: '2026-09-26T10:00:00.000Z',
+        },
+      }),
+    );
+    renderAt('/audit/history/audit-1');
+
+    expect(await screen.findByRole('heading', { name: 'cv-siti.pdf' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kirim testimoni' })).not.toBeInTheDocument();
   });
 
   it('shows not found for an audit the API refuses, such as another account', async () => {

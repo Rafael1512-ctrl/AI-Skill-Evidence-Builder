@@ -107,7 +107,7 @@ describe('prisma migrate deploy', () => {
       'select migration_name, finished_at is not null as applied from _prisma_migrations',
     );
 
-    expect(applied.rows).toHaveLength(3);
+    expect(applied.rows).toHaveLength(4);
     expect(applied.rows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ migration_name: '20260926000000_init', applied: true }),
@@ -117,6 +117,10 @@ describe('prisma migrate deploy', () => {
         }),
         expect.objectContaining({
           migration_name: '20261129000000_screening_batches',
+          applied: true,
+        }),
+        expect.objectContaining({
+          migration_name: '20261130000000_testimonial_categories',
           applied: true,
         }),
       ]),

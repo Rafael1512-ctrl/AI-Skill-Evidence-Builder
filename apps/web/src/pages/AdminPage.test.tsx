@@ -90,12 +90,14 @@ const PRICING = [
 
 const PENDING_TESTIMONIAL = {
   id: 'testi-1',
+  category: 'AUDIT',
   rating: 5,
   comment: 'Audit CV-nya membantu sekali.',
   displayName: 'Andi',
   status: 'PENDING',
   createdAt: '2026-09-26T10:00:00.000Z',
   moderatedAt: null,
+  source: { id: 'audit-job-12345678', completedAt: '2026-09-26T09:59:00.000Z' },
 };
 
 const USER = {
@@ -380,6 +382,9 @@ describe('AdminPage', () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText('Andi')).toBeInTheDocument();
+    expect(screen.getByText('Audit CV')).toBeInTheDocument();
+    // The reviewed result is identified by id only, never by CV content.
+    expect(screen.getByText(/Sumber: Audit CV #12345678/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Setujui' }));
 
     const patch = fetchMock.mock.calls.find(

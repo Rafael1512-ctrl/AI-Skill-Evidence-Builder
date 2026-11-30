@@ -1,19 +1,25 @@
-import type {
-  CreateTestimonialInput,
-  PublicTestimonial,
-  PublicTestimonialList,
-  Testimonial as TestimonialDto,
-  TestimonialList,
-  TestimonialModerationInput,
-  TestimonialModerationQuery,
-  TestimonialStatus,
+import {
+  ERROR_CODES,
+  TESTIMONIAL_ALREADY_SUBMITTED,
+  type CreateTestimonialInput,
+  type ModerationTestimonial,
+  type ModerationTestimonialList,
+  type PublicTestimonial,
+  type PublicTestimonialList,
+  type Testimonial as TestimonialDto,
+  type TestimonialCategory,
+  type TestimonialList,
+  type TestimonialModerationInput,
+  type TestimonialModerationQuery,
+  type TestimonialStatus,
 } from '@aseb/shared';
 
 import type { Testimonial } from '../generated/prisma/client.js';
 import { CvRepository } from '../repositories/cv.repository.js';
 import {
+  DuplicateTestimonialError,
   TestimonialRepository,
-  type TestimonialWithModerator,
+  type TestimonialWithSource,
 } from '../repositories/testimonial.repository.js';
 import { UserRepository } from '../repositories/user.repository.js';
 import { AppError } from '../utils/errors.js';
@@ -21,13 +27,20 @@ import { AppError } from '../utils/errors.js';
 /** Used when the author leaves the display name blank; never the account email. */
 const ANONYMOUS_DISPLAY_NAME = 'Pengguna AI Skill Evidence Builder';
 
+function alreadySubmitted(): AppError {
+  return new AppError(ERROR_CODES.CONFLICT, {
+    message: 'Anda sudah mengirim testimoni untuk hasil ini.',
+    details: { reason: TESTIMONIAL_ALREADY_SUBMITTED },
+  });
+}
+
 /**
- * Testimonials (Phase 17).
+ * Testimonials (Phase 17, categories added 2026-11-30).
  *
- * A review is submitted by its author and becomes public only after an admin approves it.
- * `displayName` is chosen by the author (falling back to their profile name), never derived
- * from the account email, and the link to a completed enhancement keeps the social proof
- * tied to real usage instead of anonymous praise.
+ * A review always belongs to exactly one finished result of the author - a CV audit job
+ * (`AUDIT`) or a CV enhancement (`ENHANCEMENT`) - and becomes public only after an admin
+ * approves it. HRD screening has no testimonials. `displayName` is chosen by the author
+ * (falling back to their profile name), never derived from the account email.
  */
 export class TestimonialService {
   constructor(
@@ -39,6 +52,7 @@ export class TestimonialService {
   private toDto(row: Testimonial): TestimonialDto {
     return {
       id: row.id,
+      category: row.category,
       rating: row.rating,
       comment: row.comment,
       displayName: row.displayName,
@@ -51,6 +65,7 @@ export class TestimonialService {
   private toPublicDto(row: Testimonial): PublicTestimonial {
     return {
       id: row.id,
+      category: row.category,
       rating: row.rating,
       comment: row.comment,
       displayName: row.displayName,
@@ -58,54 +73,104 @@ export class TestimonialService {
     };
   }
 
-  /**
-   * Submits a review for moderation.
-   *
-   * When an `enhancementId` is supplied it must belong to the caller and be finished: a review
-   * of an enhancement that does not exist (or is not theirs) would be unverifiable social
-   * proof. One review per enhancement, to keep the moderation queue honest.
-   */
-  async submit(input: { userId: string; body: CreateTestimonialInput }): Promise<TestimonialDto> {
-    let enhancementId: string | null = null;
+  private toModerationDto(row: TestimonialWithSource): ModerationTestimonial {
+    const source =
+      row.category === 'AUDIT' ? row.auditJob : row.category === 'ENHANCEMENT' ? row.enhancement : null;
+    return {
+      ...this.toDto(row),
+      source: source
+        ? {
+            id: source.id,
+            completedAt: source.completedAt ? source.completedAt.toISOString() : null,
+          }
+        : null,
+    };
+  }
 
-    if (input.body.enhancementId) {
-      const enhancement = await this.cvRepository.findEnhancement(input.body.enhancementId);
-      if (!enhancement || enhancement.userId !== input.userId) {
+  /**
+   * Resolves and checks the reviewed result. The Zod contract already enforces the
+   * category/source pairing; it is repeated here so the rule holds for every caller.
+   */
+  private async resolveSource(
+    userId: string,
+    body: CreateTestimonialInput,
+  ): Promise<{ category: TestimonialCategory; auditJobId: string | null; enhancementId: string | null }> {
+    if (body.category === 'AUDIT') {
+      if (!body.auditJobId || body.enhancementId) {
+        throw AppError.validation(
+          undefined,
+          'Testimoni audit harus menyertakan auditJobId saja, tanpa enhancementId.',
+        );
+      }
+      const job = await this.cvRepository.findAuditJob(body.auditJobId);
+      // Another account's audit answers like a missing one, so its existence never leaks.
+      if (!job || job.userId !== userId) {
+        throw AppError.notFound('Hasil audit CV tidak ditemukan.');
+      }
+      if (job.status !== 'COMPLETED') {
+        throw AppError.conflict('Audit CV ini belum selesai, jadi belum bisa diulas.');
+      }
+      return { category: 'AUDIT', auditJobId: job.id, enhancementId: null };
+    }
+
+    if (body.category === 'ENHANCEMENT') {
+      if (!body.enhancementId || body.auditJobId) {
+        throw AppError.validation(
+          undefined,
+          'Testimoni peningkatan CV harus menyertakan enhancementId saja, tanpa auditJobId.',
+        );
+      }
+      const enhancement = await this.cvRepository.findEnhancement(body.enhancementId);
+      if (!enhancement || enhancement.userId !== userId) {
         throw AppError.notFound('Hasil peningkatan CV tidak ditemukan.');
       }
       if (enhancement.status !== 'COMPLETED') {
         throw AppError.conflict('Peningkatan CV ini belum selesai, jadi belum bisa diulas.');
       }
-
-      const existing = await this.repository.findByEnhancement({
-        userId: input.userId,
-        enhancementId: enhancement.id,
-      });
-      if (existing) {
-        throw AppError.conflict('Anda sudah mengirim testimoni untuk hasil ini.');
-      }
-      enhancementId = enhancement.id;
+      return { category: 'ENHANCEMENT', auditJobId: null, enhancementId: enhancement.id };
     }
+
+    throw AppError.validation(undefined, 'Kategori testimoni tidak dikenal.');
+  }
+
+  /**
+   * Submits a review for moderation (PENDING). The source must belong to the caller and be
+   * COMPLETED; one review per user per result.
+   */
+  async submit(input: { userId: string; body: CreateTestimonialInput }): Promise<TestimonialDto> {
+    const source = await this.resolveSource(input.userId, input.body);
+
+    const existing = await this.repository.findBySource({ userId: input.userId, ...source });
+    if (existing) throw alreadySubmitted();
 
     // The fallback is the profile name, never the account email.
     const author = await this.users.findById(input.userId);
     const displayName =
       input.body.displayName?.trim() || author?.fullName?.trim() || ANONYMOUS_DISPLAY_NAME;
 
-    const created = await this.repository.create({
-      userId: input.userId,
-      rating: input.body.rating,
-      comment: input.body.comment,
-      displayName: displayName.slice(0, 80),
-      enhancementId,
-    });
-
-    return this.toDto(created);
+    try {
+      const created = await this.repository.create({
+        userId: input.userId,
+        ...source,
+        rating: input.body.rating,
+        comment: input.body.comment,
+        displayName: displayName.slice(0, 80),
+      });
+      return this.toDto(created);
+    } catch (error) {
+      if (error instanceof DuplicateTestimonialError) throw alreadySubmitted();
+      throw error;
+    }
   }
 
-  /** The public list: approved only. */
-  async listPublic(input: { page: number; pageSize: number }): Promise<PublicTestimonialList> {
+  /** The public list: approved only, optionally one category. */
+  async listPublic(input: {
+    page: number;
+    pageSize: number;
+    category?: TestimonialCategory | undefined;
+  }): Promise<PublicTestimonialList> {
     const { items, total } = await this.repository.listApproved({
+      category: input.category,
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
     });
@@ -123,9 +188,11 @@ export class TestimonialService {
     userId: string;
     page: number;
     pageSize: number;
+    category?: TestimonialCategory | undefined;
   }): Promise<TestimonialList> {
     const { items, total } = await this.repository.listByUser({
       userId: input.userId,
+      category: input.category,
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
     });
@@ -138,16 +205,17 @@ export class TestimonialService {
     };
   }
 
-  /** Admin-only moderation queue. */
-  async listForModeration(query: TestimonialModerationQuery): Promise<TestimonialList> {
+  /** Admin-only moderation queue, with a CV-content-free summary of each reviewed result. */
+  async listForModeration(query: TestimonialModerationQuery): Promise<ModerationTestimonialList> {
     const { items, total } = await this.repository.listForModeration({
       status: query.status,
+      category: query.category,
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
     });
 
     return {
-      items: items.map((row) => this.toDto(row as TestimonialWithModerator)),
+      items: items.map((row) => this.toModerationDto(row)),
       page: query.page,
       pageSize: query.pageSize,
       total,

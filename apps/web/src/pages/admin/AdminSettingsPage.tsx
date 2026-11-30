@@ -8,7 +8,11 @@ import {
   useModerateTestimonialMutation,
   useUpdateFeaturePricingMutation,
 } from '../../lib/admin.js';
-import { RatingStars } from '../TestimonialsPage.js';
+import {
+  RatingStars,
+  TESTIMONIAL_CATEGORY_LABELS,
+  TestimonialCategoryBadge,
+} from '../TestimonialsPage.js';
 import { AdminEmpty, AdminError, AdminPageHeader, AdminPanel } from './AdminUi.js';
 
 export function AdminSettingsPage() {
@@ -117,10 +121,23 @@ function ModerationQueue() {
         {queue.data?.testimonials.items.map((testimonial) => (
           <li key={testimonial.id} className="px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium">{testimonial.displayName}</span>
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium">{testimonial.displayName}</span>
+                <TestimonialCategoryBadge category={testimonial.category} />
+              </span>
               <RatingStars rating={testimonial.rating} />
             </div>
             <p className="mt-2 text-sm">{testimonial.comment}</p>
+            {/* Only the reviewed result's id and completion time - never CV content. */}
+            <p className="mt-1 text-xs text-[var(--color-content-muted)]">
+              {testimonial.source && testimonial.category
+                ? `Sumber: ${TESTIMONIAL_CATEGORY_LABELS[testimonial.category]} #${testimonial.source.id.slice(-8)}${
+                    testimonial.source.completedAt
+                      ? ` · selesai ${formatDateTimeId(testimonial.source.completedAt)}`
+                      : ''
+                  }`
+                : 'Sumber tidak tersedia (testimoni lama atau hasilnya sudah dihapus).'}
+            </p>
             <div className="mt-3 flex gap-2">
               <button
                 type="button"

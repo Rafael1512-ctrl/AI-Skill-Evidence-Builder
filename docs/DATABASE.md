@@ -1,6 +1,6 @@
 # DATABASE.md
 
-> Owner phase: **Phase 3 — Database**. Read together with `PROJECT_CONTEXT.md`,
+> Owner phase: **Phase 3 â€” Database**. Read together with `PROJECT_CONTEXT.md`,
 > `apps/api/prisma/schema.prisma` and `docs/SECURITY.md` (privacy rules).
 >
 > This document describes the data model as it actually exists. If it disagrees with
@@ -18,7 +18,7 @@
 | Generated client   | `apps/api/src/generated/prisma` (git-ignored, rebuilt by `npm run gen`) |
 | Connection config  | `apps/api/prisma.config.ts` (Prisma 7 moved URLs out of the schema)     |
 | Migrations         | `apps/api/prisma/migrations/<timestamp>_<name>/migration.sql`           |
-| Current migrations | `20260926000000_init`, `20261105000000_async_cv_processing`, `20261129000000_screening_batches` |
+| Current migrations | `20260926000000_init`, `20261105000000_async_cv_processing`, `20261129000000_screening_batches`, `20261130000000_testimonial_categories` |
 
 No environment has ever been deployed, so the `prompt_version` columns added in Phases 6
 and 7 were folded into `20260926000000_init` rather than added as separate migration
@@ -29,8 +29,8 @@ folder; an applied migration is never edited.**
 
 Connection URLs:
 
-- `DATABASE_URL` — pooled connection used by the running API.
-- `DIRECT_URL` — unpooled connection, preferred by `prisma migrate` / `prisma studio`
+- `DATABASE_URL` â€” pooled connection used by the running API.
+- `DIRECT_URL` â€” unpooled connection, preferred by `prisma migrate` / `prisma studio`
   against Supabase. The config falls back to `DATABASE_URL` when `DIRECT_URL` is unset.
 
 ### Naming conventions
@@ -62,9 +62,9 @@ Connection URLs:
 Key details:
 
 - `users.email` is globally unique; profile fields (`linkedin_url`, `github_url`,
-  `portfolio_url`, `headline`, …) are optional.
+  `portfolio_url`, `headline`, â€¦) are optional.
 - `google_connected` / `email_verified` drive the "Google accounts are considered
-  verified" rule. There is no `JOB_SEEKER` vs `HRD` role — that split does not exist by
+  verified" rule. There is no `JOB_SEEKER` vs `HRD` role â€” that split does not exist by
   design.
 - `auth_identities(provider, provider_user_id)` is unique, so one provider identity maps
   to exactly one user.
@@ -133,7 +133,7 @@ COMPLETED|FAILED`; `reservation_id` is unique and `cv_analyses.audit_job_id` is 
 | `ScreeningBatch`              | `screening_batches`              | Sequential batches belonging to one screening session.                                                                   |
 | `ScreeningRequirement`        | `screening_requirements`         | One criterion: text, category, `REQUIRED`/`PREFERRED`/`BONUS`, weight, `hard_requirement`.                              |
 | `ScreeningCandidate`          | `screening_candidates`           | One CV in a batch: extracted text, state, score, eligibility, structured analysis.                                      |
-| `ScreeningCriterionResult`    | `screening_criterion_results`    | Per candidate × requirement outcome: evidence status, verification status, confidence, earned score, normalised weight. |
+| `ScreeningCriterionResult`    | `screening_criterion_results`    | Per candidate Ã— requirement outcome: evidence status, verification status, confidence, earned score, normalised weight. |
 | `EvidenceItem`                | `evidence_items`                 | Short quote + source + optional page/URL supporting a criterion result.                                                 |
 | `IntegrationEvidenceSnapshot` | `integration_evidence_snapshots` | Cached GitHub / portfolio / self-reported-LinkedIn evidence for a user profile.                                         |
 | `GeneratedReport`             | `generated_reports`              | Exported screening report metadata (PDF/CSV), hash and optional storage path.                                           |
@@ -248,7 +248,7 @@ Key details:
   `packages/shared`), not raw model output: the prompt, preference, scoring and requirement versions
   that produced the result, the provider/model, the grounding summary and the grounded evidence.
   One candidate row therefore stays auditable without a join, which is why no `promptVersion`
-  column was added (see `PROJECT_CONTEXT.md` §8.23).
+  column was added (see `PROJECT_CONTEXT.md` Â§8.23).
 - **Only grounded evidence is stored.** `utils/evidence.ts` checks every quote against the CV text
   we hold before the write: an unfindable quote is dropped and a `FOUND` verdict that loses all of
   its quotes is downgraded to `UNCERTAIN`. The model may never upgrade a verdict.
@@ -342,9 +342,37 @@ Key details:
   moderator - there is no separate history table.
 - **`display_name` is author-chosen or the profile name.** It is never derived from the account
   email, and the public payload omits the status entirely.
-- **One review per enhancement.** `enhancement_id` is a soft link (`ON DELETE SET NULL`) and is
-  not unique in the schema, so the service refuses a second review for the same enhancement
-  (a real unique index would need a migration).
+- **One review per enhancement.** Originally enforced by the service only; since migration
+  `20261130000000_testimonial_categories` it is also a unique index (below).
+
+#### Testimonial categories (migration `20261130000000_testimonial_categories`)
+
+- **New enum `TestimonialCategory` (`AUDIT`, `ENHANCEMENT`)** and two columns on `testimonials`:
+  `category` and `audit_job_id` (FK to `cv_audit_jobs`, `ON DELETE SET NULL`, like
+  `enhancement_id`). HRD screening has no category and no relation: screening jobs, batches and
+  candidates are never reviewed.
+- **Source rule.** `AUDIT` â‡’ `audit_job_id` set, `enhancement_id` NULL; `ENHANCEMENT` â‡’
+  `enhancement_id` set, `audit_job_id` NULL. The API service enforces the full rule for every new
+  row (source exists, belongs to the author, is `COMPLETED`). The database backs it with
+  `testimonials_category_source_check`, written as a `CASE` so a NULL category cannot slip through
+  as UNKNOWN: it refuses an id that contradicts the category and a NULL category with any id. It
+  does **not** require the id to be non-null, because deleting an audit job or enhancement sets
+  the id to NULL and the moderated review is kept. Prisma does not model CHECK constraints; the
+  constraint lives only in the migration SQL.
+- **One review per user per result.** Unique indexes `testimonials_user_id_audit_job_id_key` and
+  `testimonials_user_id_enhancement_id_key`. NULLs are distinct in PostgreSQL, so legacy rows do not
+  collide. A race past the service's pre-check surfaces as the same `409`.
+- **Filter index.** `testimonials(category, status, created_at)` serves the public and moderation
+  category filters.
+- **Backfill (honest, no invented links).** A legacy row that already referenced an enhancement
+  becomes `ENHANCEMENT`. A legacy row with no reference keeps `category = NULL`: it is never
+  attached to an audit or enhancement it was not written about. It stays listed and moderatable as
+  before, returns `category: null` in DTOs, and matches no category filter. Hence `category` is
+  nullable in the schema even though every new row has one.
+- **Pre-flight.** Creating the unique indexes fails if one user already has two reviews for the
+  same enhancement (the API refused that before, so it is not expected). Check first with
+  `SELECT user_id, enhancement_id, count(*) FROM testimonials WHERE enhancement_id IS NOT NULL
+GROUP BY 1, 2 HAVING count(*) > 1;` and resolve duplicates by hand; the migration deletes nothing.
 
 #### Admin reporting (Phase 18)
 
@@ -372,15 +400,17 @@ Key details:
 
 | Model         | Table          | Purpose                                                                      |
 | ------------- | -------------- | ---------------------------------------------------------------------------- |
-| `Testimonial` | `testimonials` | Post-enhancement rating/comment, moderated by an admin before it can appear. |
+| `Testimonial` | `testimonials` | Rating/comment about one finished CV audit (`AUDIT`) or CV enhancement (`ENHANCEMENT`), moderated by an admin before it can appear. |
 
 `testimonials.status` defaults to `PENDING`; only `APPROVED` rows are rendered publicly.
+`category` + `audit_job_id`/`enhancement_id` name the reviewed result (see "Testimonial
+categories" above).
 
 ---
 
 ## 3. Enums
 
-22 PostgreSQL enums back the state machines so invalid states are rejected by the
+23 PostgreSQL enums back the state machines so invalid states are rejected by the
 database, not just by TypeScript.
 
 | Enum                    | Values                                                                                                                   |
@@ -404,6 +434,7 @@ database, not just by TypeScript.
 | `ReservationState`      | `ACTIVE`, `SETTLED`, `RELEASED`, `EXPIRED`                                                                               |
 | `PaymentStatus`         | `CREATED`, `PENDING`, `PAID`, `PROCESSING`, `COMPLETED`, `FAILED`, `EXPIRED`, `REFUNDED`                                 |
 | `TestimonialStatus`     | `PENDING`, `APPROVED`, `REJECTED`                                                                                        |
+| `TestimonialCategory`   | `AUDIT`, `ENHANCEMENT`                                                                                                   |
 | `ReportFormat`          | `PDF`, `CSV`                                                                                                             |
 | `IntegrationProvider`   | `GITHUB`, `PORTFOLIO`, `LINKEDIN`                                                                                        |
 | `ScreeningJobEventType` | `STATE_CHANGED`, `CANDIDATE_QUEUED`, `CANDIDATE_COMPLETED`, `CANDIDATE_FAILED`, `CANDIDATE_RETRIED`, `PROGRESS`, `ERROR` |
@@ -438,7 +469,7 @@ and service inside database transactions.
       AND balance + $delta >= reserved + $reservedDelta
    ```
 
-   Zero rows updated ⇒ not affordable ⇒ `INSUFFICIENT_CREDITS`, raised before anything
+   Zero rows updated â‡’ not affordable â‡’ `INSUFFICIENT_CREDITS`, raised before anything
    else changes.
 
 4. **Every balance change writes one ledger row** (`credit_transactions`) with
@@ -447,30 +478,30 @@ and service inside database transactions.
 5. **Idempotency.** `credit_transactions.idempotency_key` and
    `credit_reservations.idempotency_key` are unique. A repeated top-up reference or
    settle/release call returns the existing row instead of double-applying.
-6. **Estimate → reserve → execute → settle.** Expensive operations reserve the maximum
+6. **Estimate â†’ reserve â†’ execute â†’ settle.** Expensive operations reserve the maximum
    cost first, then settle with the real charge (`settled_credits <= reserved_credits`)
    and release the remainder. A failure before billable usage releases everything.
 7. **Never negative due to concurrency.** There is no SQL `CHECK` constraint for the
-   invariant — it is enforced in the guarded `UPDATE` above (which is the concurrency
+   invariant â€” it is enforced in the guarded `UPDATE` above (which is the concurrency
    guard) and covered by `tests/credit-ledger.test.ts`.
-8. **Reservations are stateful**: `ACTIVE → SETTLED | RELEASED | EXPIRED`. Only `ACTIVE`
+8. **Reservations are stateful**: `ACTIVE â†’ SETTLED | RELEASED | EXPIRED`. Only `ACTIVE`
    rows count toward `wallet.reserved`.
 
-Batch screening follows the same path: preflight estimate → single reservation for
-`candidates × HRD_SCREEN_PER_CV` → per-candidate settlement → release of unused credits.
+Batch screening follows the same path: preflight estimate â†’ single reservation for
+`candidates Ã— HRD_SCREEN_PER_CV` â†’ per-candidate settlement â†’ release of unused credits.
 A batch therefore cannot run out of credits half-way through.
 
 ### Payments and top-up settlement
 
 A top-up is a `payment_transactions` row whose lifecycle is
-`CREATED → PENDING → PAID → COMPLETED`, with `FAILED`, `EXPIRED` and `REFUNDED` as
+`CREATED â†’ PENDING â†’ PAID â†’ COMPLETED`, with `FAILED`, `EXPIRED` and `REFUNDED` as
 terminal alternatives. `completed_at` is set exactly once, when the credits exist.
 
 Rules the schema and the service enforce together:
 
 1. **Checkout creates a PENDING row first.** `payment.service.checkout` resolves the
    amount from shared configuration (`TOPUP_PACKAGES`, `MIN_TOPUP_IDR`,
-   `CREDIT_IDR_VALUE` — never literals), inserts the row, and only then asks the
+   `CREDIT_IDR_VALUE` â€” never literals), inserts the row, and only then asks the
    provider for a payment instrument. No credits move at checkout.
 2. **Only a verified notification settles.** `providers/payments/*.verifyWebhook`
    validates the provider signature (`sha512(order_id + status_code + gross_amount +
@@ -515,15 +546,15 @@ same interface but is never auto-activated.
 ### AI usage vs. user pricing
 
 `ai_usage_records` stores provider, model, token counts, `estimated_cost_usd`,
-`target_revenue_usd` (= cost × `AI_MARKUP_MULTIPLIER`) and `credits_charged`. This is
-**internal margin monitoring only** — users are charged the feature price, never a token
+`target_revenue_usd` (= cost Ã— `AI_MARKUP_MULTIPLIER`) and `credits_charged`. This is
+**internal margin monitoring only** â€” users are charged the feature price, never a token
 cost.
 
 `prompt_version` on `ai_usage_records`, `cv_analyses` and `cv_enhancements` records which
 versioned runtime prompt produced the call or the stored result, so historical rows stay
 auditable after a prompt changes (architecture: `docs/AI_PROMPTS.md`). The column is nullable:
 rows written before the versioned prompt layer, or features not yet migrated to it, keep
-`NULL`. Only the version id is stored — never the system-prompt text and never in a
+`NULL`. Only the version id is stored â€” never the system-prompt text and never in a
 user-facing response.
 
 ---
@@ -547,6 +578,7 @@ queues, and idempotency lookups.
 | `evidence_items(candidate_id)`, `(criterion_result_id)`                                       | Evidence fetch per candidate/criterion.                  |
 | `screening_job_events(job_id, created_at)`, `(type, created_at)`                              | Job timeline and admin failed-job views.                 |
 | `testimonials(status, created_at)`                                                            | Landing page lists only `APPROVED`, newest first.        |
+| `testimonials(category, status, created_at)`; unique `(user_id, audit_job_id)`, `(user_id, enhancement_id)` | Category filters; one review per user per result.        |
 | `users(role)`, `(created_at)`                                                                 | Admin user list and growth charts.                       |
 
 Uniqueness is also a safety mechanism: `users.email`,
@@ -618,7 +650,7 @@ Rules:
   error message) mentioned a `TEST_DATABASE_URL` fallback to a real PostgreSQL instance; that
   variable is _not implemented_. Running the suites therefore requires permission to bind a local
   socket - a normal shell or a CI runner has it, a restricted sandbox does not
-  (`PROJECT_CONTEXT.md` §8.4, §8.47).
+  (`PROJECT_CONTEXT.md` Â§8.4, Â§8.47).
 - Restore a clean database between tests with `ctx.db.reset()` (truncate + `RESTART
 IDENTITY ... CASCADE`).
 - Current database-focused suites: `db-harness.test.ts` (engine + migration smoke),
@@ -635,7 +667,7 @@ IDENTITY ... CASCADE`).
   `screening-report-template.test.ts` (report escaping, CSV shape and file names),
   `portfolio-verification.test.ts` (link extraction, snapshots, per-candidate settlement),
   `http-guards.test.ts` (the SSRF address/host/content rules),
-  `testimonials-api.test.ts` (submission, public filtering, admin moderation, one-per-enhancement).
+  `testimonials-api.test.ts` (AUDIT/ENHANCEMENT submission, ownership 404, unfinished 409, category/source 400, HRD refused, one review per source, public filtering by status and category, admin moderation); `database-schema.test.ts` checks the category backfill.
   `admin-api.test.ts` (admin authorization, dashboard aggregates, price override, ledger-routed
   adjustment, reporting lists).
 - `migrate-deploy.test.ts` boots a PostgreSQL-wire server, runs the actual

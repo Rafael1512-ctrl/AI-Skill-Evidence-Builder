@@ -180,12 +180,20 @@ export async function getAnalysis(req: Request, res: Response): Promise<void> {
     throw AppError.notFound('Analisis CV tidak ditemukan.');
   }
 
+  // Only a finished job is exposed: it is what a testimonial may review.
+  const auditJob = analysis.auditJobId ? await repository.findAuditJob(analysis.auditJobId) : null;
+  const completedAuditJobId =
+    auditJob && auditJob.userId === auth.userId && auditJob.status === 'COMPLETED'
+      ? auditJob.id
+      : null;
+
   res.json({
     data: {
       id: analysis.id,
       kind: analysis.kind,
       atsScore: analysis.atsScore,
       result: analysis.result,
+      auditJobId: completedAuditJobId,
       createdAt: analysis.createdAt.toISOString(),
     },
   });

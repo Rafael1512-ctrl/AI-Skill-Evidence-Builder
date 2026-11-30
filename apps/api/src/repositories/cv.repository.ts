@@ -135,6 +135,11 @@ export class CvRepository {
     });
   }
 
+  /** The bare job row (no document text), e.g. to check ownership and status. */
+  async findAuditJob(id: string): Promise<CvAuditJob | null> {
+    return getPrisma().cvAuditJob.findUnique({ where: { id } });
+  }
+
   async findAnalysisForAuditJob(auditJobId: string): Promise<CvAnalysis | null> {
     return getPrisma().cvAnalysis.findUnique({ where: { auditJobId } });
   }

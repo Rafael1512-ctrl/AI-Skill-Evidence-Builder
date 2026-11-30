@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { formatDateTimeId } from '@aseb/shared';
+import {
+  TESTIMONIAL_ALREADY_SUBMITTED,
+  formatDateTimeId,
+  type TestimonialCategory,
+} from '@aseb/shared';
 
+import { ApiError } from '../lib/api.js';
 import {
   useMyTestimonialsQuery,
   usePublicTestimonialsQuery,
@@ -21,23 +26,83 @@ export function RatingStars({ rating }: { rating: number }) {
   );
 }
 
+export const TESTIMONIAL_CATEGORY_LABELS: Record<TestimonialCategory, string> = {
+  AUDIT: 'Audit CV',
+  ENHANCEMENT: 'Peningkatan CV',
+};
+
+/** "Audit CV" / "Peningkatan CV". Legacy reviews without a category get no badge. */
+export function TestimonialCategoryBadge({ category }: { category: TestimonialCategory | null }) {
+  if (!category) return null;
+  return (
+    <span className="rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)] px-2 py-0.5 text-xs font-medium">
+      {TESTIMONIAL_CATEGORY_LABELS[category]}
+    </span>
+  );
+}
+
+/** The finished result a testimonial reviews. HRD screening is deliberately not a source. */
+export type TestimonialSource =
+  | { category: 'AUDIT'; auditJobId: string }
+  | { category: 'ENHANCEMENT'; enhancementId: string };
+
+const FORM_COPY: Record<TestimonialCategory, { title: string; prompt: string }> = {
+  AUDIT: {
+    title: 'Beri testimoni untuk audit CV ini',
+    prompt: 'Bagaimana hasil audit CV ini membantu Anda?',
+  },
+  ENHANCEMENT: {
+    title: 'Beri testimoni untuk peningkatan CV ini',
+    prompt: 'Apa yang membantu dari hasil peningkatan CV ini?',
+  },
+};
+
+function isAlreadySubmitted(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false;
+  const details = error.details as { reason?: unknown } | undefined;
+  return details?.reason === TESTIMONIAL_ALREADY_SUBMITTED;
+}
+
+const noticeClass =
+  'rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4 text-sm';
+
 /**
- * Review form.
+ * Review form for one finished CV audit or CV enhancement.
  *
- * Rendered next to a finished enhancement so the testimonial is tied to real usage. The API
- * keeps it private until an admin approves it, and the copy says so.
+ * Renders nothing unless `sourceStatus` is `COMPLETED`, so a review is always tied to a real,
+ * finished result; the API checks the same rule. The review stays private until an admin
+ * approves it, and the copy says so. Give it a `key` per source so switching results resets it.
  */
-export function TestimonialForm({ enhancementId }: { enhancementId: string }) {
+export function TestimonialForm({
+  source,
+  sourceStatus,
+}: {
+  source: TestimonialSource;
+  sourceStatus: string;
+}) {
   const submit = useSubmitTestimonialMutation();
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [duplicate, setDuplicate] = useState(false);
+
+  if (sourceStatus !== 'COMPLETED') return null;
+
+  const copy = FORM_COPY[source.category];
 
   if (submit.isSuccess) {
     return (
-      <p className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4 text-sm">
+      <p role="status" className={noticeClass}>
         Terima kasih! Testimoni Anda menunggu moderasi sebelum tampil publik.
+      </p>
+    );
+  }
+
+  if (duplicate) {
+    return (
+      <p role="status" className={noticeClass}>
+        Testimoni untuk hasil ini sudah pernah Anda kirim. Setiap hasil hanya dapat diulas sekali.
       </p>
     );
   }
@@ -48,6 +113,8 @@ export function TestimonialForm({ enhancementId }: { enhancementId: string }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        // One request at a time: a double click must not send the review twice.
+        if (submit.isPending) return;
         setError(null);
         if (comment.trim().length < 10) {
           setError('Tulis testimoni minimal 10 karakter.');
@@ -55,16 +122,24 @@ export function TestimonialForm({ enhancementId }: { enhancementId: string }) {
         }
         submit.mutate(
           {
+            ...source,
             rating,
             comment: comment.trim(),
-            enhancementId,
             ...(displayName.trim().length > 0 ? { displayName: displayName.trim() } : {}),
           },
-          { onError: (mutationError) => setError(mutationError.message) },
+          {
+            onError: (mutationError) => {
+              if (isAlreadySubmitted(mutationError)) {
+                setDuplicate(true);
+                return;
+              }
+              setError(mutationError.message);
+            },
+          },
         );
       }}
     >
-      <h2 className="font-medium">Beri testimoni</h2>
+      <h2 className="font-medium">{copy.title}</h2>
       <p className="text-xs text-[var(--color-content-muted)]">
         Testimoni tampil publik hanya setelah ditinjau admin. Nama tampilan tidak pernah diambil
         dari email akun Anda.
@@ -90,8 +165,9 @@ export function TestimonialForm({ enhancementId }: { enhancementId: string }) {
         <textarea
           className="min-h-20 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2 outline-none focus:border-[var(--color-brand)]"
           value={comment}
+          maxLength={1000}
           onChange={(event) => setComment(event.target.value)}
-          placeholder="Apa yang membantu dari hasil peningkatan CV ini?"
+          placeholder={copy.prompt}
         />
       </label>
 
@@ -100,6 +176,7 @@ export function TestimonialForm({ enhancementId }: { enhancementId: string }) {
         <input
           className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2 outline-none focus:border-[var(--color-brand)]"
           value={displayName}
+          maxLength={80}
           onChange={(event) => setDisplayName(event.target.value)}
           placeholder="Nama yang Anda ingin tampilkan"
         />
@@ -122,8 +199,15 @@ export function TestimonialForm({ enhancementId }: { enhancementId: string }) {
   );
 }
 
+const CATEGORY_FILTERS: Array<{ value: TestimonialCategory | null; label: string }> = [
+  { value: null, label: 'Semua' },
+  { value: 'AUDIT', label: 'Audit' },
+  { value: 'ENHANCEMENT', label: 'Enhancement' },
+];
+
 export function TestimonialsPage() {
-  const testimonials = usePublicTestimonialsQuery();
+  const [category, setCategory] = useState<TestimonialCategory | null>(null);
+  const testimonials = usePublicTestimonialsQuery(1, 12, category);
   const mine = useMyTestimonialsQuery();
 
   return (
@@ -131,10 +215,28 @@ export function TestimonialsPage() {
       <header className="flex flex-col gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Testimoni pengguna</h1>
         <p className="text-sm text-[var(--color-content-muted)]">
-          Ditulis oleh pengguna dan ditinjau admin sebelum tampil. Kami tidak menampilkan nama atau
-          email akun tanpa izin.
+          Ditulis oleh pengguna untuk hasil audit atau peningkatan CV yang benar-benar selesai, dan
+          ditinjau admin sebelum tampil. Kami tidak menampilkan nama atau email akun tanpa izin.
         </p>
       </header>
+
+      <div role="group" aria-label="Filter kategori testimoni" className="flex flex-wrap gap-2">
+        {CATEGORY_FILTERS.map((filter) => (
+          <button
+            key={filter.label}
+            type="button"
+            aria-pressed={category === filter.value}
+            onClick={() => setCategory(filter.value)}
+            className={`rounded-full border px-3 py-1 text-sm font-medium ${
+              category === filter.value
+                ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-white'
+                : 'border-[var(--color-border-subtle)]'
+            }`}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
 
       {testimonials.isPending ? <p className="text-sm">Memuat…</p> : null}
       {testimonials.isError ? (
@@ -155,7 +257,10 @@ export function TestimonialsPage() {
             className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">{testimonial.displayName}</span>
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{testimonial.displayName}</span>
+                <TestimonialCategoryBadge category={testimonial.category} />
+              </span>
               <RatingStars rating={testimonial.rating} />
             </div>
             <p className="mt-2 text-sm">{testimonial.comment}</p>
@@ -169,15 +274,18 @@ export function TestimonialsPage() {
       {mine.data && mine.data.testimonials.total > 0 ? (
         <section className="flex flex-col gap-2">
           <h2 className="font-medium">Testimoni saya</h2>
-          <ul className="text-sm text-[var(--color-content-muted)]">
+          <ul className="flex flex-col gap-1 text-sm text-[var(--color-content-muted)]">
             {mine.data.testimonials.items.map((testimonial) => (
-              <li key={testimonial.id}>
-                {testimonial.status === 'APPROVED'
-                  ? 'Tayang'
-                  : testimonial.status === 'PENDING'
-                    ? 'Menunggu moderasi'
-                    : 'Tidak ditayangkan'}{' '}
-                · {testimonial.comment.slice(0, 60)}
+              <li key={testimonial.id} className="flex flex-wrap items-center gap-2">
+                <TestimonialCategoryBadge category={testimonial.category} />
+                <span>
+                  {testimonial.status === 'APPROVED'
+                    ? 'Tayang'
+                    : testimonial.status === 'PENDING'
+                      ? 'Menunggu moderasi'
+                      : 'Tidak ditayangkan'}{' '}
+                  · {testimonial.comment.slice(0, 60)}
+                </span>
               </li>
             ))}
           </ul>
