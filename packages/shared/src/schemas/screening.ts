@@ -580,6 +580,8 @@ export type ScreeningResultPayloadResponse = z.infer<typeof screeningResultPaylo
 
 export const screeningReportRequestSchema = z.object({
   format: z.enum(REPORT_FORMATS),
+  /** Optional history selection; omitted means the active batch. */
+  batchId: shortTextSchema.optional(),
 });
 
 export type ScreeningReportRequest = z.infer<typeof screeningReportRequestSchema>;

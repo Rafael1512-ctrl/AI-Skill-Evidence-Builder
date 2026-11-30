@@ -49,6 +49,10 @@ Addendum 2026-11-29: HRD CV scoring now supports one-CV actions and sequential b
 Bulk scoring can be gracefully stopped after the active CV finishes; unprocessed CVs remain
 queued, their reserved credits are released, and the UI reports completed/remaining CVs and the
 exact refunded credit amount. Link verification remains a separate action (§8.74).
+Addendum 2026-11-30: HRD batch history is now operable without locking earlier exports. A new
+batch can be opened once the active batch has uploaded CVs (without waiting for verification), and
+CSV/PDF report requests accept `batchId` so any historical batch can still be exported. Switching
+while scoring is actively running remains blocked to protect the batch reservation and queue.
 
 **Workflow rule in force:** work phase by phase and stop at the end of every phase for explicit
 approval. Do not begin the next phase until the owner says `Lanjutkan Phase N`.
@@ -1238,11 +1242,12 @@ Puppeteer path is unverified.
     now defines `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_API_BASE_URL` as empty
     strings and tests opt into Supabase explicitly via `configureSupabaseEnv()`. All 13 web suites
     (67 tests) pass.
-16. **A screening session has sequential batches.** Every session starts with batch 1; after the
-    active batch is terminal, `POST /screening/jobs/:jobId/batches` creates the next number. Upload,
-    progress and write operations target the active batch. Candidate and result reads default to
-    that batch but may select another batch belonging to the same session with `batchId`; the
-    additive migration maps all existing sessions and candidates to batch 1.
+16. **A screening session has sequential batches.** Every session starts with batch 1; once the
+    active batch contains uploaded CVs and is not actively processing,
+    `POST /screening/jobs/:jobId/batches` creates the next number. Upload, progress and write
+    operations target the active batch. Candidate, result and report reads default to that batch
+    but may select another batch belonging to the same session with `batchId`; the additive
+    migration maps all existing sessions and candidates to batch 1.
 17. **`screening_candidates` has no `sort_order` column.** Every candidate of a batch shares one
     `created_at` (PostgreSQL `now()` is transaction-stable), so `GET .../candidates` pages by
     `(file_name, id)`; the upload response preserves upload order. Add a `sort_order` column only if

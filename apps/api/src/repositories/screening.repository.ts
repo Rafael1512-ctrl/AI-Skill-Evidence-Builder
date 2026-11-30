@@ -275,11 +275,13 @@ export class ScreeningRepository {
         include: { batches: { orderBy: { batchNumber: 'desc' }, take: 1 } },
       });
       if (!job) throw AppError.notFound('Sesi screening tidak ditemukan.');
-      if (
-        !['COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED', 'CANCELLED'].includes(job.state) ||
-        job.totalCandidates === 0
-      ) {
-        throw AppError.conflict('Batch aktif harus selesai sebelum batch baru ditambahkan.');
+      if (job.totalCandidates === 0) {
+        throw AppError.conflict('Unggah CV ke batch aktif sebelum menambahkan batch baru.');
+      }
+      if (['VALIDATING', 'QUEUED', 'PROCESSING'].includes(job.state)) {
+        throw AppError.conflict(
+          'Batch aktif sedang diproses. Tambahkan batch baru setelah pemrosesan selesai.',
+        );
       }
 
       const currentBatch = job.batches[0];

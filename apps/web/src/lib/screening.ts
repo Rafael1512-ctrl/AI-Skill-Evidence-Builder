@@ -267,11 +267,11 @@ export function useExportScreeningReportMutation(jobId: string) {
   const { token } = useAuth();
   const queryClient = useQueryClient();
 
-  return useMutation<ScreeningReportResult, Error, ReportFormat>({
-    mutationFn: async (format) => {
+  return useMutation<ScreeningReportResult, Error, { format: ReportFormat; batchId: string }>({
+    mutationFn: async ({ format, batchId }) => {
       const response = await apiRequest(`/api/screening/jobs/${jobId}/reports`, {
         method: 'POST',
-        body: { format },
+        body: { format, batchId },
         token,
         schema: screeningReportResponseSchema,
       });

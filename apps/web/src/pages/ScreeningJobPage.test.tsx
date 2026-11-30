@@ -273,174 +273,200 @@ function respondWith({
   let activeCandidates = candidates;
   fetchMock.mockImplementation(
     async (url: string, init?: { method?: string; body?: BodyInit | null }) => {
-    if (url.includes('/api/profile')) {
-      return jsonResponse({
-        data: {
-          profile: PROFILE,
-          googleLink: { supported: false, reason: null, method: null, redirectTo: null },
-        },
-      });
-    }
-    if (url.includes('/api/credits/pricing')) {
-      return jsonResponse({ data: PRICING });
-    }
-    if (url.includes('/api/credits/wallet')) {
-      return jsonResponse(walletBody(wallet));
-    }
-    if (url.endsWith('/start') && init?.method === 'POST') {
-      const requestBody = JSON.parse(String(init.body ?? '{}')) as { candidateId?: string };
-      activeJob = {
-        ...activeJob,
-        state: 'QUEUED',
-        creditsReserved:
-          (Number(activeJob.queuedCandidates ?? 0) || 1) *
-          (PRICING.find((item) => item.feature === 'HRD_SCREEN_PER_CV')?.credits ?? 1),
-      };
-      if (requestBody.candidateId) {
-        activeCandidates = activeCandidates.map((candidate) =>
-          (candidate as { candidateId?: string }).candidateId === requestBody.candidateId
-            ? { ...candidate, processingStatus: 'COMPLETED' }
-            : candidate,
-        );
+      if (url.includes('/api/profile')) {
+        return jsonResponse({
+          data: {
+            profile: PROFILE,
+            googleLink: { supported: false, reason: null, method: null, redirectTo: null },
+          },
+        });
+      }
+      if (url.includes('/api/credits/pricing')) {
+        return jsonResponse({ data: PRICING });
+      }
+      if (url.includes('/api/credits/wallet')) {
+        return jsonResponse(walletBody(wallet));
+      }
+      if (url.endsWith('/start') && init?.method === 'POST') {
+        const requestBody = JSON.parse(String(init.body ?? '{}')) as { candidateId?: string };
         activeJob = {
           ...activeJob,
-          state: 'COMPLETED',
+          state: 'QUEUED',
+          creditsReserved:
+            (Number(activeJob.queuedCandidates ?? 0) || 1) *
+            (PRICING.find((item) => item.feature === 'HRD_SCREEN_PER_CV')?.credits ?? 1),
+        };
+        if (requestBody.candidateId) {
+          activeCandidates = activeCandidates.map((candidate) =>
+            (candidate as { candidateId?: string }).candidateId === requestBody.candidateId
+              ? { ...candidate, processingStatus: 'COMPLETED' }
+              : candidate,
+          );
+          activeJob = {
+            ...activeJob,
+            state: 'COMPLETED',
+            queuedCandidates: Math.max(0, Number(activeJob.queuedCandidates ?? 0) - 1),
+            completedCandidates: Number(activeJob.completedCandidates ?? 0) + 1,
+          };
+        }
+        return jsonResponse({ data: { job: activeJob } });
+      }
+      if (url.endsWith('/batches') && init?.method === 'POST') {
+        activeJob = {
+          ...activeJob,
+          currentBatchId: 'batch-2',
+          currentBatchNumber: 2,
+          batches: [
+            {
+              id: 'batch-2',
+              batchNumber: 2,
+              state: 'CREATED',
+              totalCandidates: 0,
+              completedCandidates: 0,
+              failedCandidates: 0,
+            },
+            ...activeJob.batches,
+          ],
+          state: 'CREATED',
+          totalCandidates: 0,
+          queuedCandidates: 0,
+          completedCandidates: 0,
+          failedCandidates: 0,
+          creditsCharged: 0,
+          startedAt: null,
+          completedAt: null,
+        };
+        return jsonResponse({ data: { job: activeJob } });
+      }
+      if (url.includes('/verification/estimate')) {
+        return jsonResponse(estimateBody(estimate));
+      }
+      if (url.endsWith('/verification/cancel') && init?.method === 'POST') {
+        return jsonResponse({
+          data: { cancellation: { runId: 'bulk-run', requested: true } },
+        });
+      }
+      if (url.endsWith('/start/cancel') && init?.method === 'POST') {
+        const requestBody = JSON.parse(String(init.body ?? '{}')) as { runId: string };
+        activeJob = {
+          ...activeJob,
+          state: 'CREATED',
           queuedCandidates: Math.max(0, Number(activeJob.queuedCandidates ?? 0) - 1),
           completedCandidates: Number(activeJob.completedCandidates ?? 0) + 1,
+          creditsCharged: Number(activeJob.creditsCharged ?? 0) + 1,
+          creditsReserved: 0,
         };
+        return jsonResponse({
+          data: { cancellation: { runId: requestBody.runId, requested: true } },
+        });
+      }
+      if (
+        url.includes('/candidates/') &&
+        url.endsWith('/verification') &&
+        init?.method === 'POST'
+      ) {
+        return jsonResponse({
+          data: {
+            verification: {
+              candidateId: 'cand-1',
+              verificationStatus: 'SUPPORTED',
+              links: [],
+              creditsCharged: 2,
+              disabled: false,
+            },
+          },
+        });
+      }
+      if (url.endsWith('/verification') && init?.method === 'POST') {
+        if (bulkResponse) return bulkResponse();
+        return jsonResponse({
+          data: {
+            verification: {
+              jobId: 'job-1',
+              feature: 'EVIDENCE_VERIFICATION',
+              unitCredits: 2,
+              eligibleCount: 2,
+              verifiedCount: 2,
+              creditsCharged: 4,
+              cancelled: false,
+              remainingCount: 0,
+              results: [],
+            },
+          },
+        });
+      }
+      if (url.includes('/progress')) {
+        return jsonResponse({
+          data: {
+            progress: {
+              jobId: 'job-1',
+              state: 'COMPLETED',
+              total: 2,
+              completed: 2,
+              failed: 0,
+              processing: 0,
+              queued: 0,
+              percent: 100,
+              partialSuccess: false,
+              finished: true,
+            },
+          },
+        });
+      }
+      if (url.includes('/results')) {
+        const selectedCandidates =
+          activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
+            ? [CANDIDATE_BUDI]
+            : candidates;
+        const selectedBatch =
+          activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
+            ? { id: 'batch-1', batchNumber: 1 }
+            : {
+                id: activeJob.currentBatchId,
+                batchNumber: activeJob.currentBatchNumber,
+              };
+        return jsonResponse({
+          data: {
+            results: {
+              job: JOB_SUMMARY,
+              batch: selectedBatch,
+              methodologyNote: SCREENING_METHODOLOGY_NOTE,
+              candidates:
+                activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
+                  ? selectedCandidates
+                  : activeCandidates,
+            },
+          },
+        });
+      }
+      if (url.includes('/reports') && init?.method === 'POST') {
+        const requestBody = JSON.parse(String(init.body ?? '{}')) as {
+          format: 'CSV' | 'PDF';
+        };
+        return jsonResponse({
+          data: {
+            report: {
+              id: 'report-1',
+              jobId: 'job-1',
+              format: requestBody.format,
+              fileName: `laporan-screening-backend.${requestBody.format.toLowerCase()}`,
+              mimeType:
+                requestBody.format === 'CSV' ? 'text/csv; charset=utf-8' : 'application/pdf',
+              sizeBytes: 1,
+              contentHash: 'a'.repeat(64),
+              createdAt: '2026-09-26T09:06:00.000Z',
+              contentBase64: 'YQ==',
+              creditsCharged: 0,
+            },
+          },
+        });
+      }
+      if (url.includes('/reports')) {
+        return jsonResponse({ data: { reports: { items: [], page: 1, pageSize: 10, total: 0 } } });
       }
       return jsonResponse({ data: { job: activeJob } });
-    }
-    if (url.endsWith('/batches') && init?.method === 'POST') {
-      activeJob = {
-        ...activeJob,
-        currentBatchId: 'batch-2',
-        currentBatchNumber: 2,
-        batches: [
-          {
-            id: 'batch-2',
-            batchNumber: 2,
-            state: 'CREATED',
-            totalCandidates: 0,
-            completedCandidates: 0,
-            failedCandidates: 0,
-          },
-          ...activeJob.batches,
-        ],
-        state: 'CREATED',
-        totalCandidates: 0,
-        queuedCandidates: 0,
-        completedCandidates: 0,
-        failedCandidates: 0,
-        creditsCharged: 0,
-        startedAt: null,
-        completedAt: null,
-      };
-      return jsonResponse({ data: { job: activeJob } });
-    }
-    if (url.includes('/verification/estimate')) {
-      return jsonResponse(estimateBody(estimate));
-    }
-    if (url.endsWith('/verification/cancel') && init?.method === 'POST') {
-      return jsonResponse({
-        data: { cancellation: { runId: 'bulk-run', requested: true } },
-      });
-    }
-    if (url.endsWith('/start/cancel') && init?.method === 'POST') {
-      const requestBody = JSON.parse(String(init.body ?? '{}')) as { runId: string };
-      activeJob = {
-        ...activeJob,
-        state: 'CREATED',
-        queuedCandidates: Math.max(0, Number(activeJob.queuedCandidates ?? 0) - 1),
-        completedCandidates: Number(activeJob.completedCandidates ?? 0) + 1,
-        creditsCharged: Number(activeJob.creditsCharged ?? 0) + 1,
-        creditsReserved: 0,
-      };
-      return jsonResponse({
-        data: { cancellation: { runId: requestBody.runId, requested: true } },
-      });
-    }
-    if (url.includes('/candidates/') && url.endsWith('/verification') && init?.method === 'POST') {
-      return jsonResponse({
-        data: {
-          verification: {
-            candidateId: 'cand-1',
-            verificationStatus: 'SUPPORTED',
-            links: [],
-            creditsCharged: 2,
-            disabled: false,
-          },
-        },
-      });
-    }
-    if (url.endsWith('/verification') && init?.method === 'POST') {
-      if (bulkResponse) return bulkResponse();
-      return jsonResponse({
-        data: {
-          verification: {
-            jobId: 'job-1',
-            feature: 'EVIDENCE_VERIFICATION',
-            unitCredits: 2,
-            eligibleCount: 2,
-            verifiedCount: 2,
-            creditsCharged: 4,
-            cancelled: false,
-            remainingCount: 0,
-            results: [],
-          },
-        },
-      });
-    }
-    if (url.includes('/progress')) {
-      return jsonResponse({
-        data: {
-          progress: {
-            jobId: 'job-1',
-            state: 'COMPLETED',
-            total: 2,
-            completed: 2,
-            failed: 0,
-            processing: 0,
-            queued: 0,
-            percent: 100,
-            partialSuccess: false,
-            finished: true,
-          },
-        },
-      });
-    }
-    if (url.includes('/results')) {
-      const selectedCandidates =
-        activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
-          ? [CANDIDATE_BUDI]
-          : candidates;
-      const selectedBatch =
-        activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
-          ? { id: 'batch-1', batchNumber: 1 }
-          : {
-              id: activeJob.currentBatchId,
-              batchNumber: activeJob.currentBatchNumber,
-            };
-      return jsonResponse({
-        data: {
-          results: {
-            job: JOB_SUMMARY,
-            batch: selectedBatch,
-            methodologyNote: SCREENING_METHODOLOGY_NOTE,
-            candidates:
-              activeJob.currentBatchId === 'batch-2' && url.includes('batchId=batch-1')
-                ? selectedCandidates
-                : activeCandidates,
-          },
-        },
-        },
-      );
-    }
-    if (url.includes('/reports')) {
-      return jsonResponse({ data: { reports: { items: [], page: 1, pageSize: 10, total: 0 } } });
-    }
-    return jsonResponse({ data: { job: activeJob } });
-  });
+    },
+  );
 }
 
 function renderJobPage() {
@@ -469,6 +495,7 @@ describe('ScreeningJobPage', () => {
 
   afterEach(() => {
     window.localStorage.clear();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -530,8 +557,33 @@ describe('ScreeningJobPage', () => {
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).endsWith('/results?batchId=batch-1')),
     ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Ekspor CSV' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Ekspor PDF' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Tambah Batch Baru' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Verifikasi semua' })).not.toBeInTheDocument();
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      writable: true,
+      value: vi.fn(() => 'blob:screening-report'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      writable: true,
+      value: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+    await user.click(screen.getByRole('button', { name: 'Ekspor CSV' }));
+    await waitFor(() => {
+      const exportCall = fetchMock.mock.calls.find(
+        ([url, init]) => String(url).endsWith('/reports') && init?.method === 'POST',
+      );
+      expect(exportCall).toBeDefined();
+      const body = JSON.parse(String(exportCall?.[1]?.body)) as {
+        format: string;
+        batchId: string;
+      };
+      expect(body).toEqual({ format: 'CSV', batchId: 'batch-1' });
+    });
   });
 
   it('keeps a candidate with an unmet hard requirement visible', async () => {
@@ -743,6 +795,26 @@ describe('ScreeningJobPage', () => {
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Verifikasi semua' })).toBeDisabled();
     });
+
+    it('opens the next batch as soon as the active batch has uploaded CVs', async () => {
+      const user = userEvent.setup();
+      respondWith({ job: WAITING_JOB, candidates: WAITING_CANDIDATES });
+      renderJobPage();
+
+      const addBatch = await screen.findByRole('button', { name: 'Tambah Batch Baru' });
+      expect(addBatch).toBeEnabled();
+
+      await user.click(addBatch);
+
+      expect(await screen.findByText('Batch 2 siap diisi.')).toBeInTheDocument();
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/api/screening/jobs/job-1/batches') && init?.method === 'POST',
+        ),
+      ).toBe(true);
+      expect(await screen.findByText('Unggah batch CV')).toBeInTheDocument();
+    });
   });
 
   it('blocks the bulk link check and explains why when the balance is insufficient', async () => {
@@ -870,14 +942,12 @@ describe('ScreeningJobPage', () => {
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(
-          ([url, init]) =>
-            String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
+          ([url, init]) => String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
         ),
       ).toBe(true);
     });
     const startCall = fetchMock.mock.calls.find(
-      ([url, init]) =>
-        String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
+      ([url, init]) => String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
     );
     expect(startCall).toBeDefined();
     const body = JSON.parse(String(startCall?.[1]?.body)) as {
@@ -921,9 +991,7 @@ describe('ScreeningJobPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Batalkan Proses Nilai' }));
     expect(
-      await screen.findByText(
-        'Pembatalan diminta. Menunggu CV aktif selesai dinilai…',
-      ),
+      await screen.findByText('Pembatalan diminta. Menunggu CV aktif selesai dinilai…'),
     ).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(
@@ -931,9 +999,7 @@ describe('ScreeningJobPage', () => {
           String(url).endsWith('/jobs/job-1/start/cancel') && init?.method === 'POST',
       ),
     ).toBe(true);
-    expect(await screen.findByRole('dialog')).toHaveTextContent(
-      'Berhasil dinilai: 1 dari 2 CV.',
-    );
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Berhasil dinilai: 1 dari 2 CV.');
     expect(screen.getByRole('dialog')).toHaveTextContent('Belum diproses: 1 CV.');
     expect(screen.getByRole('dialog')).toHaveTextContent('Saldo dikembalikan: 1 kredit.');
     expect(screen.queryByText(/Pengembalian untuk .* CV tersisa/)).not.toBeInTheDocument();
@@ -961,9 +1027,7 @@ describe('ScreeningJobPage', () => {
         'Pembatalan diminta. CV yang sedang diproses akan dituntaskan terlebih dahulu.',
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Menyelesaikan CV Aktif…' }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Menyelesaikan CV Aktif…' })).toBeDisabled();
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) => String(url).endsWith('/verification/cancel') && init?.method === 'POST',

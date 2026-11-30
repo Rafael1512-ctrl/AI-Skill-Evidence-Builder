@@ -346,7 +346,7 @@ describe('screening batch upload API', () => {
     expect(enqueued).toEqual([]);
   });
 
-  it('requires an existing session with a finished batch before adding another', async () => {
+  it('requires an owned session with an uploaded CV before adding another batch', async () => {
     const missing = await addBatch('missing-session');
     expect(missing.status).toBe(404);
 
@@ -573,6 +573,60 @@ describe('screening batch upload API', () => {
       batches[0]?.id,
       batches[1]?.id,
     ]);
+  });
+
+  it('opens the next batch after the active batch has uploaded CVs without processing', async () => {
+    const jobId = await createJob();
+
+    const first = await upload(jobId, [{ buffer: buildTextPdf(CV_LINES), name: 'batch-awal.pdf' }]);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const firstBatch = await ctx.prisma.screeningBatch.findFirst({
+      where: { jobId, batchNumber: 1 },
+    });
+    expect(firstBatch).not.toBeNull();
+
+    const secondBatch = await addBatch(jobId);
+    expect(secondBatch.status, JSON.stringify(secondBatch.body)).toBe(201);
+    expect(secondBatch.body.data.job).toMatchObject({
+      state: 'CREATED',
+      totalCandidates: 0,
+      currentBatchNumber: 2,
+    });
+
+    const detail = await request(app).get(`/api/screening/jobs/${jobId}`).set(bearer(session));
+    expect(detail.status, JSON.stringify(detail.body)).toBe(200);
+    expect(detail.body.data.job.batches).toEqual([
+      {
+        id: secondBatch.body.data.job.currentBatchId,
+        batchNumber: 2,
+        state: 'CREATED',
+        totalCandidates: 0,
+        completedCandidates: 0,
+        failedCandidates: 0,
+      },
+      {
+        id: firstBatch?.id,
+        batchNumber: 1,
+        state: 'CREATED',
+        totalCandidates: 1,
+        completedCandidates: 0,
+        failedCandidates: 0,
+      },
+    ]);
+
+    const duplicate = await addBatch(jobId);
+    expect(duplicate.status).toBe(409);
+  });
+
+  it('does not replace the active batch while its scoring run is processing', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+    await upload(jobId, [{ buffer: buildTextPdf(CV_LINES), name: 'sedang-dinilai.pdf' }]);
+    expect((await start(jobId)).status).toBe(201);
+
+    const nextBatch = await addBatch(jobId);
+    expect(nextBatch.status).toBe(409);
+    expect(await ctx.prisma.screeningBatch.count({ where: { jobId } })).toBe(1);
   });
 
   /* ------------------------------------------------------------------ */

@@ -111,7 +111,12 @@ export class ScreeningService {
       ...this.toSummary(job, counts),
       batches: job.batches.map((batch) => {
         const batchCounts = countsByBatch.get(batch.id) ?? {};
-        const totalCandidates = Object.values(batchCounts).reduce((total, count) => total + count, 0);
+        const totalCandidates = Object.values(batchCounts).reduce(
+          (total, count) => total + count,
+          0,
+        );
+        const queuedCandidates = batchCounts.QUEUED ?? 0;
+        const processingCandidates = batchCounts.PROCESSING ?? 0;
         const completedCandidates = batchCounts.COMPLETED ?? 0;
         const failedCandidates = batchCounts.FAILED ?? 0;
         let state: ScreeningJob['state'];
@@ -120,6 +125,10 @@ export class ScreeningService {
         } else if (cancelledBatchIds.has(batch.id)) {
           state = 'CANCELLED';
         } else if (totalCandidates === 0) {
+          state = 'CREATED';
+        } else if (processingCandidates > 0) {
+          state = 'PROCESSING';
+        } else if (queuedCandidates > 0 && completedCandidates === 0 && failedCandidates === 0) {
           state = 'CREATED';
         } else if (completedCandidates > 0 && failedCandidates > 0) {
           state = 'PARTIALLY_COMPLETED';

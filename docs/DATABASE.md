@@ -174,10 +174,13 @@ Key details:
 #### Batch upload and the credit hold (Phase 11)
 
 - **One session has sequential batches.** Every new `ScreeningJob` starts with
-  `ScreeningBatch.batchNumber = 1`. After the active batch is terminal,
-  `POST /api/screening/jobs/:jobId/batches` creates the next number transactionally. A duplicate
-  or premature request is rejected with `409`; `(job_id, batch_number)` is unique. Uploads and
-  candidate/progress/result reads target only the active batch.
+  `ScreeningBatch.batchNumber = 1`. Once the active batch has uploaded candidates and is not
+  currently processing, `POST /api/screening/jobs/:jobId/batches` creates the next number
+  transactionally. Recruiters therefore do not have to finish screening or verification before
+  starting the next upload. A request before any CV is uploaded or while the batch is processing
+  is rejected with `409`; `(job_id, batch_number)` is unique.
+  Uploads and progress target the active batch, while candidate/result/report reads can select a
+  historical batch by ID.
 - **Credits are reserved when the recruiter starts the batch, not at upload.** A job with
   candidates stays `CREATED` until `POST /screening/jobs/:jobId/start`, which holds
   `HRD_SCREEN_PER_CV x uploaded` through `CreditService.reserve` (the amount is always
@@ -288,7 +291,8 @@ Key details:
   and derived lists are exactly what the engine wrote. Ranking is applied in the service (score
   desc, then name) rather than with `ORDER BY score DESC`, because PostgreSQL sorts NULLs first on
   a descending sort and an unscored candidate must not outrank a scored one.
-- **A report is a recorded snapshot.** `POST /screening/jobs/:jobId/reports` renders the same
+- **A report is a recorded snapshot.** `POST /screening/jobs/:jobId/reports` renders the selected
+  batch (`batchId`, or the active batch when omitted) using the same
   payload and inserts a `generated_reports` row with the format, file name, MIME type, byte size
   and SHA-256 `content_hash`; `storage_path` stays `NULL` because there is no storage provider, so
   the bytes are returned to the caller and the row is the audit trail that a report was produced

@@ -162,12 +162,16 @@ describe('screening results and reports API', () => {
     });
   }
 
-  async function upload(jobId: string, names: readonly string[]): Promise<void> {
+  async function uploadOnly(jobId: string, names: readonly string[]) {
     let call = request(app).post(`/api/screening/jobs/${jobId}/candidates`).set(bearer(session));
     for (const name of names) call = call.attach('files', buildTextPdf(CV_LINES), name);
     const response = await call;
     expect(response.status, JSON.stringify(response.body)).toBe(201);
+    return response;
+  }
 
+  async function upload(jobId: string, names: readonly string[]): Promise<void> {
+    await uploadOnly(jobId, names);
     const started = await request(app)
       .post(`/api/screening/jobs/${jobId}/start`)
       .set(bearer(session));
@@ -209,11 +213,16 @@ describe('screening results and reports API', () => {
     return request(app).get(`/api/screening/jobs/${jobId}/results${query}`).set(bearer(target));
   }
 
-  function exportReport(jobId: string, format: string, target: DevSession = session) {
+  function exportReport(
+    jobId: string,
+    format: string,
+    target: DevSession = session,
+    batchId?: string,
+  ) {
     return request(app)
       .post(`/api/screening/jobs/${jobId}/reports`)
       .set(bearer(target))
-      .send({ format });
+      .send({ format, ...(batchId ? { batchId } : {}) });
   }
 
   it('requires a session and hides another user job', async () => {
@@ -485,6 +494,40 @@ describe('screening results and reports API', () => {
     });
     // Metadata only: the list never re-sends the bytes.
     expect(list.body.data.reports.items[0]).not.toHaveProperty('contentBase64');
+  });
+
+  it('exports a historical batch while a later batch is active', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+    await processWith([{ fileName: 'andi.pdf', leadership: 'FOUND' }]);
+    await upload(jobId, ['andi.pdf']);
+    await queue.waitForIdle();
+
+    const firstBatch = await ctx.prisma.screeningBatch.findFirst({
+      where: { jobId, batchNumber: 1 },
+    });
+    expect(firstBatch).not.toBeNull();
+    if (!firstBatch) throw new Error('Expected the first screening batch.');
+
+    const nextBatch = await request(app)
+      .post(`/api/screening/jobs/${jobId}/batches`)
+      .set(bearer(session));
+    expect(nextBatch.status, JSON.stringify(nextBatch.body)).toBe(201);
+    await uploadOnly(jobId, ['budi.pdf']);
+
+    const historical = await exportReport(jobId, 'CSV', session, firstBatch.id);
+    expect(historical.status, JSON.stringify(historical.body)).toBe(201);
+    const historicalCsv = Buffer.from(historical.body.data.report.contentBase64, 'base64').toString(
+      'utf8',
+    );
+    expect(historicalCsv).toContain('andi.pdf');
+    expect(historicalCsv).not.toContain('budi.pdf');
+
+    const active = await exportReport(jobId, 'CSV');
+    expect(active.status, JSON.stringify(active.body)).toBe(201);
+    const activeCsv = Buffer.from(active.body.data.report.contentBase64, 'base64').toString('utf8');
+    expect(activeCsv).toContain('budi.pdf');
+    expect(activeCsv).not.toContain('andi.pdf');
   });
 
   it('renders a PDF report with the offline renderer', async () => {

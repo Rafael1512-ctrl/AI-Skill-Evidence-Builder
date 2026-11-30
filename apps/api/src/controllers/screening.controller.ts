@@ -194,6 +194,7 @@ export async function exportScreeningReport(req: Request, res: Response): Promis
     userId: auth.userId,
     jobId,
     format: body.format,
+    batchId: body.batchId,
   });
 
   res.status(201).json({ data: { report } });

@@ -495,9 +495,10 @@ export function ScreeningJobPage() {
   }
 
   async function handleExport(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!selectedBatch) return;
     setNotice(null);
     try {
-      const report = await exportReport.mutateAsync(format);
+      const report = await exportReport.mutateAsync({ format, batchId: selectedBatch.id });
       downloadBase64Report(report);
       setNotice(`Laporan ${format} dibuat: ${report.fileName}`);
     } catch (error) {
@@ -746,27 +747,11 @@ export function ScreeningJobPage() {
                       : 'Batalkan Proses Nilai'}
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-                  disabled={exportReport.isPending || detail.totalCandidates === 0 || awaitingStart}
-                  onClick={() => void handleExport('CSV')}
-                >
-                  Ekspor CSV
-                </button>
-                <button
-                  type="button"
-                  className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-                  disabled={exportReport.isPending || detail.totalCandidates === 0 || awaitingStart}
-                  onClick={() => void handleExport('PDF')}
-                >
-                  Ekspor PDF
-                </button>
-                {finished && detail.totalCandidates > 0 ? (
+                {(finished || awaitingStart) && detail.totalCandidates > 0 ? (
                   <button
                     type="button"
                     className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-                    disabled={createBatch.isPending || verifyAll.isPending}
+                    disabled={createBatch.isPending || verifyAll.isPending || start.isPending}
                     onClick={() =>
                       createBatch.mutate(undefined, {
                         onSuccess: (nextJob) => {
@@ -784,6 +769,32 @@ export function ScreeningJobPage() {
                 ) : null}
               </>
             ) : null}
+            <button
+              type="button"
+              className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+              disabled={
+                exportReport.isPending ||
+                !selectedBatch ||
+                selectedBatch.totalCandidates === 0 ||
+                (viewingCurrentBatch && awaitingStart)
+              }
+              onClick={() => void handleExport('CSV')}
+            >
+              Ekspor CSV
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+              disabled={
+                exportReport.isPending ||
+                !selectedBatch ||
+                selectedBatch.totalCandidates === 0 ||
+                (viewingCurrentBatch && awaitingStart)
+              }
+              onClick={() => void handleExport('PDF')}
+            >
+              Ekspor PDF
+            </button>
           </div>
         </div>
 

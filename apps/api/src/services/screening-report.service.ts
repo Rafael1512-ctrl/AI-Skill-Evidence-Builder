@@ -227,7 +227,7 @@ export class ScreeningReportService {
   }
 
   /**
-   * Renders a snapshot of the current results.
+   * Renders a snapshot of the selected batch's results.
    *
    * A batch that is still running can be exported on purpose: the report states the state
    * and counters it was generated from, so a partial snapshot is honest rather than
@@ -237,8 +237,9 @@ export class ScreeningReportService {
     userId: string;
     jobId: string;
     format: ReportFormat;
+    batchId?: string;
   }): Promise<ScreeningReportResult> {
-    const results = await this.buildResults(input.userId, input.jobId);
+    const results = await this.buildResults(input.userId, input.jobId, input.batchId);
     if (results.candidates.length === 0) {
       throw AppError.conflict(
         'Belum ada kandidat pada batch ini, jadi belum ada yang bisa dilaporkan.',
