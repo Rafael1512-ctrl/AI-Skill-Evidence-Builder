@@ -52,7 +52,10 @@ exact refunded credit amount. Link verification remains a separate action (§8.7
 Addendum 2026-11-30: HRD batch history is now operable without locking earlier exports. A new
 batch can be opened once the active batch has uploaded CVs (without waiting for verification), and
 CSV/PDF report requests accept `batchId` so any historical batch can still be exported. Switching
-while scoring is actively running remains blocked to protect the batch reservation and queue.
+while scoring is actively running remains blocked to protect the batch reservation and queue. The
+UI confirms a new batch and warns that unprocessed CVs will be skipped, with **Proses** / **Batal**
+actions. The one-CV scoring action also opens a confirmation with the per-CV credit cost and the
+balance before/after the charge.
 
 **Workflow rule in force:** work phase by phase and stop at the end of every phase for explicit
 approval. Do not begin the next phase until the owner says `Lanjutkan Phase N`.

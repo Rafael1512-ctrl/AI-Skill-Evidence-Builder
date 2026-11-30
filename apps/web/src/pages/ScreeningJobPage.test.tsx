@@ -635,6 +635,20 @@ describe('ScreeningJobPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Tambah Batch Baru' }));
 
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleName('Tambah batch baru?');
+    expect(dialog).toHaveTextContent('Semua CV pada batch ini sudah selesai dinilai.');
+    expect(screen.getByRole('button', { name: 'Proses' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Batal' })).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/api/screening/jobs/job-1/batches') && init?.method === 'POST',
+      ),
+    ).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Proses' }));
+
     expect(await screen.findByText('Batch 2 siap diisi.')).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(
@@ -796,7 +810,7 @@ describe('ScreeningJobPage', () => {
       expect(screen.getByRole('button', { name: 'Verifikasi semua' })).toBeDisabled();
     });
 
-    it('opens the next batch as soon as the active batch has uploaded CVs', async () => {
+    it('warns about unscored CVs before opening the next batch', async () => {
       const user = userEvent.setup();
       respondWith({ job: WAITING_JOB, candidates: WAITING_CANDIDATES });
       renderJobPage();
@@ -805,6 +819,30 @@ describe('ScreeningJobPage', () => {
       expect(addBatch).toBeEnabled();
 
       await user.click(addBatch);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toHaveAccessibleName('Tambah batch baru?');
+      expect(dialog).toHaveTextContent(
+        'Ada 2 CV yang belum dinilai. Jika melanjutkan, CV tersebut akan terlewatkan dari proses batch ini.',
+      );
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/api/screening/jobs/job-1/batches') && init?.method === 'POST',
+        ),
+      ).toBe(false);
+
+      await user.click(screen.getByRole('button', { name: 'Batal' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/api/screening/jobs/job-1/batches') && init?.method === 'POST',
+        ),
+      ).toBe(false);
+
+      await user.click(addBatch);
+      await user.click(await screen.findByRole('button', { name: 'Proses' }));
 
       expect(await screen.findByText('Batch 2 siap diisi.')).toBeInTheDocument();
       expect(
@@ -916,7 +954,7 @@ describe('ScreeningJobPage', () => {
     expect(actions[1]).toBeDisabled();
   });
 
-  it('shows the scoring action for a queued CV and sends its candidate id', async () => {
+  it('shows the credit impact before scoring one queued CV', async () => {
     const user = userEvent.setup();
     const waitingJob = {
       ...JOB_DETAIL,
@@ -938,6 +976,28 @@ describe('ScreeningJobPage', () => {
     renderJobPage();
 
     await user.click(await screen.findByRole('button', { name: 'Verifikasi CV' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleName('Verifikasi CV ini?');
+    expect(dialog).toHaveTextContent('Biaya: 1 kredit');
+    expect(dialog).toHaveTextContent('Kredit sebelum10');
+    expect(dialog).toHaveTextContent('Kredit sesudah9');
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) => String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
+      ),
+    ).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Batal' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) => String(url).endsWith('/jobs/job-1/start') && init?.method === 'POST',
+      ),
+    ).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Verifikasi CV' }));
+    await user.click(await screen.findByRole('button', { name: 'Proses' }));
 
     await waitFor(() => {
       expect(

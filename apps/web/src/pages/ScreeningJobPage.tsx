@@ -65,8 +65,8 @@ const STATUS_LABELS: Record<EvidenceStatus, string> = {
   UNCERTAIN: 'Perlu ditinjau',
 };
 
-/** Which step the confirmation dialog is asking about: scoring the batch, or checking links. */
-type ConfirmationTarget = 'start' | 'links';
+/** Which step the confirmation dialog is asking about. */
+type ConfirmationTarget = 'start' | 'links' | 'batch';
 type ScoringCancellationSummary = {
   completedCount: number;
   totalCount: number;
@@ -168,6 +168,8 @@ function CandidateCard({
   verificationRunning,
   showScoringAction,
   canScore,
+  scoreCredits,
+  availableCredits,
   scoringRunning,
   onScore,
 }: {
@@ -179,10 +181,13 @@ function CandidateCard({
   verificationRunning: boolean;
   showScoringAction: boolean;
   canScore: boolean;
+  scoreCredits: number | null;
+  availableCredits: number | null;
   scoringRunning: boolean;
   onScore: () => void;
 }) {
   const verifyCandidate = useVerifyCandidateMutation(jobId);
+  const [confirmScore, setConfirmScore] = useState(false);
   const [verified, setVerified] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
   const rating = candidate.score === null ? 'belum dinilai' : `${candidate.score}/100`;
@@ -213,7 +218,7 @@ function CandidateCard({
               className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs font-medium disabled:opacity-60"
               disabled={!canScore || scoringRunning}
               title={!canScore ? 'CV ini belum dapat dinilai.' : undefined}
-              onClick={onScore}
+              onClick={() => setConfirmScore(true)}
             >
               {candidate.processingStatus === 'PROCESSING' ? 'Sedang dinilai…' : 'Verifikasi CV'}
             </button>
@@ -237,6 +242,30 @@ function CandidateCard({
           ) : null}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmScore}
+        title="Verifikasi CV ini?"
+        confirmLabel="Proses"
+        busy={scoringRunning}
+        confirmDisabled={!canScore || scoreCredits === null}
+        onCancel={() => setConfirmScore(false)}
+        onConfirm={() => {
+          setConfirmScore(false);
+          onScore();
+        }}
+      >
+        <p>CV {candidate.candidateName} akan dinilai oleh AI.</p>
+        {scoreCredits !== null ? (
+          <p className="font-medium">Biaya: {scoreCredits} kredit</p>
+        ) : null}
+        {scoreCredits !== null && availableCredits !== null ? (
+          <BalancePreview available={availableCredits} cost={scoreCredits} />
+        ) : (
+          <p>Informasi saldo kredit belum tersedia.</p>
+        )}
+        <p>Kredit dipotong saat pemrosesan CV dimulai. Lanjutkan?</p>
+      </ConfirmDialog>
 
       {verificationError ? (
         <p role="alert" className="px-4 pb-2 text-xs text-red-600">
@@ -506,7 +535,25 @@ export function ScreeningJobPage() {
     }
   }
 
-  function confirmVerification(): void {
+  function createNextBatch(): void {
+    createBatch.mutate(undefined, {
+      onSuccess: (nextJob) => {
+        upload.reset();
+        setFiles([]);
+        setSelectedBatchId(nextJob.currentBatchId);
+        setNotice(`Batch ${nextJob.currentBatchNumber} siap diisi.`);
+      },
+      onError: (error) => setNotice(error.message),
+    });
+  }
+
+  function confirmDialogAction(): void {
+    if (confirmation === 'batch') {
+      setConfirmation(null);
+      createNextBatch();
+      return;
+    }
+
     if (confirmation === 'start') {
       setConfirmation(null);
       startScoring(undefined, true);
@@ -752,17 +799,7 @@ export function ScreeningJobPage() {
                     type="button"
                     className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium disabled:opacity-60"
                     disabled={createBatch.isPending || verifyAll.isPending || start.isPending}
-                    onClick={() =>
-                      createBatch.mutate(undefined, {
-                        onSuccess: (nextJob) => {
-                          upload.reset();
-                          setFiles([]);
-                          setSelectedBatchId(nextJob.currentBatchId);
-                          setNotice(`Batch ${nextJob.currentBatchNumber} siap diisi.`);
-                        },
-                        onError: (error) => setNotice(error.message),
-                      })
-                    }
+                    onClick={() => setConfirmation('batch')}
                   >
                     {createBatch.isPending ? 'Membuat batch…' : 'Tambah Batch Baru'}
                   </button>
@@ -906,6 +943,8 @@ export function ScreeningJobPage() {
                   availableCredits !== null &&
                   availableCredits >= screeningUnitCredits
                 }
+                scoreCredits={screeningUnitCredits}
+                availableCredits={availableCredits}
                 scoringRunning={running || start.isPending}
                 onScore={() => startScoring(candidate.candidateId)}
               />
@@ -936,13 +975,42 @@ export function ScreeningJobPage() {
       {confirmation ? (
         <ConfirmDialog
           open
-          title={confirmation === 'start' ? 'Mulai penilaian CV' : 'Konfirmasi verifikasi semua'}
-          confirmLabel="Lanjutkan"
-          busy={verifyAll.isPending || start.isPending}
-          confirmDisabled={confirmation === 'start' ? verifyAllDisabled : bulkBlocked}
+          title={
+            confirmation === 'start'
+              ? 'Mulai penilaian CV'
+              : confirmation === 'batch'
+                ? 'Tambah batch baru?'
+                : 'Konfirmasi verifikasi semua'
+          }
+          confirmLabel={confirmation === 'batch' ? 'Proses' : 'Lanjutkan'}
+          busy={verifyAll.isPending || start.isPending || createBatch.isPending}
+          confirmDisabled={
+            confirmation === 'batch'
+              ? false
+              : confirmation === 'start'
+                ? verifyAllDisabled
+                : bulkBlocked
+          }
           onCancel={() => setConfirmation(null)}
-          onConfirm={confirmVerification}
+          onConfirm={confirmDialogAction}
         >
+          {confirmation === 'batch' ? (
+            <>
+              {detail.queuedCandidates > 0 ? (
+                <p role="alert">
+                  Ada {detail.queuedCandidates} CV yang belum dinilai. Jika melanjutkan, CV
+                  tersebut akan terlewatkan dari proses batch ini.
+                </p>
+              ) : (
+                <p>Semua CV pada batch ini sudah selesai dinilai.</p>
+              )}
+              <p>
+                Batch sebelumnya tetap tersimpan dan dapat diekspor sebagai CSV atau PDF.
+              </p>
+              <p>Lanjut membuat batch baru?</p>
+            </>
+          ) : null}
+
           {confirmation === 'start' && screeningTotalCredits !== null ? (
             <>
               <p>{detail.queuedCandidates} CV akan dinilai oleh AI</p>
