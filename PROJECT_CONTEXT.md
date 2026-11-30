@@ -56,6 +56,10 @@ while scoring is actively running remains blocked to protect the batch reservati
 UI confirms a new batch and warns that unprocessed CVs will be skipped, with **Proses** / **Batal**
 actions. The one-CV scoring action also opens a confirmation with the per-CV credit cost and the
 balance before/after the charge.
+Addendum 2026-11-30 (b): HRD screening now enqueues the whole remaining batch at once and lets the
+queue worker's `AI_WORKER_CONCURRENCY=5` cap run five CVs in parallel. Cancellation stops new CVs
+from being claimed, waits for all CVs already processing, and only then settles the completed count
+and releases the unused reservation.
 
 **Workflow rule in force:** work phase by phase and stop at the end of every phase for explicit
 approval. Do not begin the next phase until the owner says `Lanjutkan Phase N`.

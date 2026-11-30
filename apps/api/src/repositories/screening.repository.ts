@@ -584,21 +584,32 @@ export class ScreeningRepository {
           data: { state: 'PROCESSING', startedAt: input.startedAt },
         });
         if (updated.count !== 1) {
-          await tx.screeningCandidate.updateMany({
-            where: { id: input.candidateId, state: 'PROCESSING' },
-            data: { state: 'QUEUED', startedAt: null },
+          const currentJob = await tx.screeningJob.findFirst({
+            where: {
+              id: input.jobId,
+              state: 'PROCESSING',
+              reservationId: input.reservationId,
+              cancelledAt: null,
+            },
+            select: { id: true },
           });
-          return false;
+          if (!currentJob) {
+            await tx.screeningCandidate.updateMany({
+              where: { id: input.candidateId, state: 'PROCESSING' },
+              data: { state: 'QUEUED', startedAt: null },
+            });
+            return false;
+          }
+        } else {
+          await tx.screeningJobEvent.create({
+            data: {
+              jobId: input.jobId,
+              type: 'STATE_CHANGED' satisfies ScreeningJobEventType,
+              message: 'Pemrosesan batch dimulai.',
+              payload: toJson({ state: 'PROCESSING', runId: input.runId }),
+            },
+          });
         }
-
-        await tx.screeningJobEvent.create({
-          data: {
-            jobId: input.jobId,
-            type: 'STATE_CHANGED' satisfies ScreeningJobEventType,
-            message: 'Pemrosesan batch dimulai.',
-            payload: toJson({ state: 'PROCESSING', runId: input.runId }),
-          },
-        });
       }
 
       return true;
@@ -794,7 +805,7 @@ export class ScreeningRepository {
           jobId: input.jobId,
           type: 'STATE_CHANGED',
           message: input.cancellationRequested
-            ? 'Proses dihentikan setelah CV aktif selesai; sisa CV tetap menunggu.'
+            ? 'Proses dihentikan setelah semua CV aktif selesai; sisa CV tetap menunggu.'
             : 'Penilaian CV terpilih selesai; sisa CV tetap menunggu.',
           payload: toJson({
             state: 'CREATED',

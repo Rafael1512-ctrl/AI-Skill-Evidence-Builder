@@ -1051,7 +1051,9 @@ describe('ScreeningJobPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Batalkan Proses Nilai' }));
     expect(
-      await screen.findByText('Pembatalan diminta. Menunggu CV aktif selesai dinilai…'),
+      await screen.findByText(
+        'Pembatalan diminta. Menunggu semua CV yang sedang diproses selesai dinilai…',
+      ),
     ).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(

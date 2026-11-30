@@ -346,13 +346,9 @@ export class ScreeningBatchService {
     }
 
     try {
-      const firstCandidateId = candidateIds[0];
-      if (!firstCandidateId) {
-        throw AppError.conflict('Tidak ada CV yang menunggu penilaian.');
-      }
       await getScreeningQueue().enqueueCandidates({
         jobId,
-        candidateIds: [firstCandidateId],
+        candidateIds,
         runId,
         reservationId: reservation.id,
         continueQueue: input.candidateId === undefined,

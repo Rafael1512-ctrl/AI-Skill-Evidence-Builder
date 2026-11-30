@@ -135,7 +135,7 @@ export async function startJob(req: Request, res: Response): Promise<void> {
   res.status(201).json({ data: { job } });
 }
 
-/** POST /api/screening/jobs/:jobId/start/cancel - stop after the active CV is saved. */
+/** POST /api/screening/jobs/:jobId/start/cancel - stop after all active CVs are saved. */
 export async function cancelScreeningRun(req: Request, res: Response): Promise<void> {
   const auth = currentAuth(req);
   const { jobId } = validatedParams<{ jobId: string }>(req);

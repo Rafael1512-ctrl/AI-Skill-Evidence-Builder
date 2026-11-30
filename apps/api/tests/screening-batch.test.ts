@@ -247,7 +247,7 @@ describe('screening batch upload API', () => {
   /* Starting a batch                                                    */
   /* ------------------------------------------------------------------ */
 
-  it('holds credits for the queued CVs and schedules the first candidate', async () => {
+  it('holds credits for the queued CVs and schedules the full batch', async () => {
     const jobId = await createJob();
     await grantCredits(10);
     await upload(jobId, [
@@ -263,7 +263,9 @@ describe('screening batch upload API', () => {
 
     const rows = await ctx.prisma.screeningCandidate.findMany({ where: { jobId } });
     expect(enqueued).toHaveLength(1);
-    expect(enqueued[0]?.candidateIds).toEqual([rows[0]?.id]);
+    expect([...(enqueued[0]?.candidateIds ?? [])].sort()).toEqual(
+      rows.map((row) => row.id).sort(),
+    );
     expect(enqueued[0]).toMatchObject({
       runId: expect.any(String),
       reservationId: expect.any(String),

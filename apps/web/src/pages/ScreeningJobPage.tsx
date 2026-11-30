@@ -585,7 +585,7 @@ export function ScreeningJobPage() {
     cancelScoring.mutate(activeScoringRunId, {
       onSuccess: (result) => {
         if (result.requested) {
-          setNotice('Pembatalan diminta. Menunggu CV aktif selesai dinilai…');
+          setNotice('Pembatalan diminta. Menunggu semua CV yang sedang diproses selesai dinilai…');
         } else {
           setCancelRequested(false);
           setNotice('Proses penilaian sudah selesai.');

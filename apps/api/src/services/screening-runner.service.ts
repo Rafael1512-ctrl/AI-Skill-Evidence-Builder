@@ -341,12 +341,17 @@ export class ScreeningRunnerService {
     }
 
     if (counts.queued > 0) {
-      const [nextCandidateId] = await this.repository.listQueuedCandidateIds(data.jobId, batchId);
-      if (nextCandidateId) {
+      const queuedCandidateIds = await this.repository.listQueuedCandidateIds(
+        data.jobId,
+        batchId,
+      );
+      if (queuedCandidateIds.length > 0) {
         try {
+          // Stable queue ids make this an idempotent refill. It also upgrades a batch that
+          // started under the old one-at-a-time runner by filling every remaining slot.
           await getScreeningQueue().enqueueCandidates({
             jobId: data.jobId,
-            candidateIds: [nextCandidateId],
+            candidateIds: queuedCandidateIds,
             runId: data.runId,
             reservationId: data.reservationId,
             continueQueue: true,
@@ -354,8 +359,8 @@ export class ScreeningRunnerService {
           });
         } catch (error) {
           logger.error(
-            { err: error, jobId: data.jobId, candidateId: nextCandidateId, runId: data.runId },
-            'Could not enqueue the next screening candidate',
+            { err: error, jobId: data.jobId, runId: data.runId },
+            'Could not refill the screening queue',
           );
           const settled = await this.credits.settle({
             reservationId: data.reservationId,

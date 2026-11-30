@@ -14,7 +14,7 @@ export interface ScreeningCandidateJobData {
   runId?: string;
   /** The credit hold for this run. */
   reservationId?: string;
-  /** Whether another queued candidate should be scheduled after this one finishes. */
+  /** True when the run includes the full remaining queue; false for one selected CV. */
   continueQueue?: boolean;
   /** Number of candidates already completed when this run reserved credits. */
   baselineCompletedCount?: number;

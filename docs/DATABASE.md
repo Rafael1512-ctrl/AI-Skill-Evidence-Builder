@@ -220,6 +220,11 @@ Key details:
   all-`COMPLETED` becomes `COMPLETED`, a mix becomes `PARTIALLY_COMPLETED` and all-`FAILED`
   becomes `FAILED`. `started_at` is set by a conditional update, so many workers starting
   candidates concurrently still record one real start.
+- **Screening runs in bounded parallel.** Starting a batch enqueues every remaining candidate;
+  `AI_WORKER_CONCURRENCY` (default `5`) caps how many workers claim and process candidates at
+  once. Cancelling sets the run's cancellation guard before settlement. Workers already processing
+  finish, waiting candidates are not claimed, and the final finisher settles only the completed
+  count before returning the job to `CREATED` with the unprocessed CVs still queued.
 - **One settlement per batch, for what was delivered.** Phase 11's `ACTIVE` reservation is
   settled with `unitPrice x completed`; `settleReservation` charges that amount and releases
   the remainder in the same atomic step, so a partial or fully failed batch is never billed for

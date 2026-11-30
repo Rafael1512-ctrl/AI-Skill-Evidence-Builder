@@ -76,7 +76,7 @@ describe('screening queue flow', () => {
     session = await signUpDevUser(app);
     unitCredits = await pricingService.resolve('HRD_SCREEN_PER_CV');
 
-    queue = new InProcessScreeningQueue({ concurrency: 2, attempts: 3, backoffMs: 5 });
+    queue = new InProcessScreeningQueue({ concurrency: 5, attempts: 3, backoffMs: 5 });
     setScreeningQueue(queue);
     setCandidateProcessor(null);
     const { getMockProvider } = await import('../src/providers/ai/index.js');
@@ -210,6 +210,67 @@ describe('screening queue flow', () => {
     expect(types).toContain('PROGRESS');
   });
 
+  it('processes up to five queued CVs in parallel before draining the remainder', async () => {
+    const jobId = await createJob();
+    await grantCredits(10);
+
+    let active = 0;
+    let peak = 0;
+    let startedCount = 0;
+    let releaseParallel = (): void => {};
+    let resolveFiveStarted = (): void => {};
+    const parallelGate = new Promise<void>((resolve) => {
+      releaseParallel = resolve;
+    });
+    const fiveStarted = new Promise<void>((resolve) => {
+      resolveFiveStarted = resolve;
+    });
+
+    setCandidateProcessor({
+      name: 'parallel-stub',
+      process: async ({ candidate }) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        startedCount += 1;
+        if (startedCount === 5) resolveFiveStarted();
+        await parallelGate;
+        active -= 1;
+        return { summary: `Ringkasan ${candidate.candidateName}` };
+      },
+    });
+    await startScreeningWorker();
+    await uploadOnly(jobId, [
+      'cv-1.pdf',
+      'cv-2.pdf',
+      'cv-3.pdf',
+      'cv-4.pdf',
+      'cv-5.pdf',
+      'cv-6.pdf',
+      'cv-7.pdf',
+    ]);
+
+    const started = await request(app)
+      .post(`/api/screening/jobs/${jobId}/start`)
+      .set(bearer(session));
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+
+    await fiveStarted;
+    expect(peak).toBe(5);
+    releaseParallel();
+    await queue.waitForIdle();
+
+    expect(peak).toBe(5);
+    expect((await candidatesOf(jobId)).every((candidate) => candidate.state === 'COMPLETED')).toBe(
+      true,
+    );
+    expect(await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } })).toMatchObject({
+      state: 'COMPLETED',
+      completedCandidates: 7,
+      creditsCharged: unitCredits * 7,
+      creditsReserved: 0,
+    });
+  });
+
   it('processes a second sequential batch in the same screening session', async () => {
     const jobId = await createJob();
     await grantCredits(10);
@@ -306,14 +367,16 @@ describe('screening queue flow', () => {
     expect((await wallet()).body.data.balance).toBe(10 - unitCredits * 3);
   });
 
-  it('stops a bulk run after the active CV finishes and refunds only unprocessed CVs', async () => {
+  it('waits for all five active CVs before cancelling and refunding the rest', async () => {
     const jobId = await createJob();
     await grantCredits(10);
 
-    let activeStarted = (): void => {};
+    let active = 0;
+    let startedCount = 0;
+    let resolveFiveStarted = (): void => {};
     let releaseActive = (): void => {};
-    const startedSignal = new Promise<void>((resolve) => {
-      activeStarted = resolve;
+    const fiveStarted = new Promise<void>((resolve) => {
+      resolveFiveStarted = resolve;
     });
     const activeGate = new Promise<void>((resolve) => {
       releaseActive = resolve;
@@ -321,15 +384,24 @@ describe('screening queue flow', () => {
     setCandidateProcessor({
       name: 'blocking-stub',
       process: async ({ candidate }) => {
-        if (candidate.fileName === 'andi.pdf') {
-          activeStarted();
-          await activeGate;
-        }
+        active += 1;
+        startedCount += 1;
+        if (startedCount === 5) resolveFiveStarted();
+        await activeGate;
+        active -= 1;
         return { summary: `Ringkasan ${candidate.candidateName}` };
       },
     });
     await startScreeningWorker();
-    await uploadOnly(jobId, ['andi.pdf', 'budi.pdf', 'citra.pdf']);
+    await uploadOnly(jobId, [
+      'cv-1.pdf',
+      'cv-2.pdf',
+      'cv-3.pdf',
+      'cv-4.pdf',
+      'cv-5.pdf',
+      'cv-6.pdf',
+      'cv-7.pdf',
+    ]);
 
     const runId = 'graceful-screening-run';
     const started = await request(app)
@@ -337,7 +409,8 @@ describe('screening queue flow', () => {
       .set(bearer(session))
       .send({ runId });
     expect(started.status, JSON.stringify(started.body)).toBe(201);
-    await startedSignal;
+    await fiveStarted;
+    expect(active).toBe(5);
 
     const staleCancellation = await request(app)
       .post(`/api/screening/jobs/${jobId}/start/cancel`)
@@ -352,6 +425,15 @@ describe('screening queue flow', () => {
     expect(cancellation.status, JSON.stringify(cancellation.body)).toBe(200);
     expect(cancellation.body.data.cancellation).toEqual({ runId, requested: true });
 
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const whileActive = await ctx.prisma.screeningJob.findUnique({ where: { id: jobId } });
+    expect(whileActive).toMatchObject({
+      state: 'PROCESSING',
+      completedCandidates: 0,
+      creditsCharged: 0,
+    });
+    expect(whileActive?.creditsReserved).toBe(unitCredits * 7);
+
     releaseActive();
     await queue.waitForIdle();
 
@@ -359,21 +441,18 @@ describe('screening queue flow', () => {
     let candidates = await candidatesOf(jobId);
     expect(job).toMatchObject({
       state: 'CREATED',
-      totalCandidates: 3,
-      completedCandidates: 1,
-      creditsCharged: unitCredits,
+      totalCandidates: 7,
+      completedCandidates: 5,
+      creditsCharged: unitCredits * 5,
       creditsReserved: 0,
       reservationId: null,
     });
-    expect(candidates.map((candidate) => candidate.state).sort()).toEqual([
-      'COMPLETED',
-      'QUEUED',
-      'QUEUED',
-    ]);
+    expect(candidates.filter((candidate) => candidate.state === 'COMPLETED')).toHaveLength(5);
+    expect(candidates.filter((candidate) => candidate.state === 'QUEUED')).toHaveLength(2);
     expect((await wallet()).body.data).toMatchObject({
-      balance: 10 - unitCredits,
+      balance: 10 - unitCredits * 5,
       reserved: 0,
-      available: 10 - unitCredits,
+      available: 10 - unitCredits * 5,
     });
 
     setCandidateProcessor(passingProcessor());
@@ -388,12 +467,12 @@ describe('screening queue flow', () => {
     candidates = await candidatesOf(jobId);
     expect(job).toMatchObject({
       state: 'COMPLETED',
-      completedCandidates: 3,
-      creditsCharged: unitCredits * 3,
+      completedCandidates: 7,
+      creditsCharged: unitCredits * 7,
       creditsReserved: 0,
     });
     expect(candidates.every((candidate) => candidate.state === 'COMPLETED')).toBe(true);
-    expect((await wallet()).body.data.balance).toBe(10 - unitCredits * 3);
+    expect((await wallet()).body.data.balance).toBe(10 - unitCredits * 7);
   });
 
   it('retries a transient failure and completes on the next attempt', async () => {
