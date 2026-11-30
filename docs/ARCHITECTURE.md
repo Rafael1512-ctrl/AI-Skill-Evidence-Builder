@@ -156,8 +156,9 @@ redis redis:7-alpine      (volume: redis-data)
   as `DOCKER_*` environment variables (git-ignored `.env.docker`), never from the repository.
 - The browser talks to nginx and nginx proxies `/api`, which keeps `CORS_EXTRA_ORIGINS` empty for
   the containerised stack.
-- The image has no real PDF renderer: Chromium is skipped to keep it small, and `PDF_RENDERER=mock`
-  returns a deterministic file. Real rendering needs a derived image (documented in the README).
+- The API image includes Debian Chromium and core fonts. `PDF_RENDERER=mock` returns a deterministic
+  file; `puppeteer` launches `/usr/bin/chromium` with JavaScript disabled and the existing container
+  hardening flags.
 
 ## Testing
 

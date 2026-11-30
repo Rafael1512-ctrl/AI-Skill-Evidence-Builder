@@ -76,6 +76,10 @@ Addendum 2026-11-30 (e): each account now has a lifetime allowance of three test
 allowance. Migration `20261130010000_testimonial_feature_limit` enforces the cap with an
 `AFTER INSERT` trigger and a per-account/category advisory lock; the source-status endpoint also
 returns the used/limit/remaining counters so the form can be hidden when exhausted.
+Addendum 2026-11-30 (f): the API Docker runtime now includes Debian Chromium plus DejaVu/Liberation
+fonts. `DOCKER_PDF_RENDERER=puppeteer` uses `/usr/bin/chromium` by default; Puppeteer's own browser
+download remains disabled. The PDF provider keeps JavaScript disabled and the existing Chromium
+container hardening flags.
 
 **Workflow rule in force:** work phase by phase and stop at the end of every phase for explicit
 approval. Do not begin the next phase until the owner says `Lanjutkan Phase N`.

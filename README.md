@@ -189,10 +189,10 @@ docker compose --env-file .env.docker down -v    # destructive: remove database 
 docker compose --env-file .env.docker up -d --build   # rebuild after code/dependency changes
 ```
 
-The API image deliberately skips the Chromium download (`PUPPETEER_SKIP_DOWNLOAD=true`) and ships
-with `PDF_RENDERER=mock`; exports then return a deterministic offline PDF. To render real PDFs,
-either install Chromium in your own derived image and set `DOCKER_PDF_RENDERER=puppeteer` plus
-`PUPPETEER_EXECUTABLE_PATH`, or run the API outside the container.
+The API image uses Debian's system Chromium instead of Puppeteer's downloaded browser
+(`PUPPETEER_SKIP_DOWNLOAD=true`). Set `DOCKER_PDF_RENDERER=puppeteer` to generate real PDFs; Compose
+defaults `PUPPETEER_EXECUTABLE_PATH` to `/usr/bin/chromium`. Keep `DOCKER_PDF_RENDERER=mock` only
+when deterministic offline exports are preferred.
 
 ---
 

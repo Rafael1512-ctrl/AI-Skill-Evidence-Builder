@@ -61,8 +61,9 @@ Non-negotiables for this option:
 - `DOCKER_ADMIN_EMAILS` set to your own address so the first admin exists (the server enforces the
   role; the UI only hides the link).
 - `DOCKER_NODE_ENV=production`, `DOCKER_LOG_LEVEL=info`; compose already sets `REDIS_URL`.
-- `DOCKER_PDF_RENDERER=mock` unless you build a derived image with Chromium (see the README): the
-  default image deliberately ships without it.
+- Set `DOCKER_PDF_RENDERER=puppeteer` for real PDF output. The standard API image includes Debian
+  Chromium and defaults `DOCKER_PUPPETEER_EXECUTABLE_PATH` to `/usr/bin/chromium`; use `mock` only
+  when deterministic offline exports are preferred.
 
 ## 4. Option B - managed pieces
 
@@ -93,7 +94,7 @@ Non-negotiables for this option:
 | `AI_PROVIDER`                 | `mock`             | `deepseek` + `DEEPSEEK_API_KEY`/`DEEPSEEK_MODEL` |
 | `PAYMENT_PROVIDER`            | `mock`             | `midtrans` + `MIDTRANS_SERVER_KEY`               |
 | `OUTBOUND_HTTP_PROVIDER`      | `mock`             | `guarded` to enable link verification            |
-| `PDF_RENDERER`                | `mock`             | `puppeteer` (needs Chromium in the image)        |
+| `PDF_RENDERER`                | `mock`             | `puppeteer` (`/usr/bin/chromium` is included)    |
 | `ADMIN_EMAILS`                | your address       | your address (first admin bootstrap)             |
 | `CORS_EXTRA_ORIGINS`          | empty              | the real web origin(s) only                      |
 | `MAX_*`                       | defaults           | review against expected traffic                  |
