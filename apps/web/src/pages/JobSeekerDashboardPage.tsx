@@ -114,7 +114,7 @@ export function JobSeekerDashboardPage() {
     ...(history.data?.analyses.map((analysis) => ({
       id: `analysis-${analysis.id}`,
       title: analysis.kind === 'FREE_AUDIT' ? 'Audit CV gratis' : 'Audit CV tambahan',
-      detail: `Skor ATS ${analysis.atsScore}/100 · ${analysis.provider}`,
+      detail: `Skor ATS ${analysis.atsScore}/100`,
       createdAt: analysis.createdAt,
       kind: 'analysis' as const,
       detailPath: `/audit/history/${analysis.id}`,

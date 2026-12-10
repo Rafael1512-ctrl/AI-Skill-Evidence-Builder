@@ -85,7 +85,7 @@ export function AuditPage() {
         <p className="mt-2 text-[var(--color-content-muted)]">
           Unggah CV berbahasa apa pun dalam format PDF. Setiap akun mendapat lima audit gratis per
           hari. Setelah kuota habis, audit berikutnya memakai kredit sesuai harga yang berlaku. AI
-          hanya membaca isi CV Anda — tidak ada pengalaman, keahlian, atau angka yang ditambahkan.
+          hanya membaca isi CV Anda, tidak ada pengalaman, keahlian, atau angka yang ditambahkan.
         </p>
       </div>
 
@@ -112,8 +112,7 @@ export function AuditPage() {
             </p>
             <p className="mt-1 text-sm text-[var(--color-content-muted)]">
               Kuota diperbarui {formatDateTimeId(usage.data.resetsAt)}. Setelah habis, setiap audit
-              berbiaya {formatNumber(usage.data.paidAuditCredits)} kredit. Saldo tersedia:{' '}
-              {formatNumber(usage.data.availableCredits)} kredit.
+              berbiaya {formatNumber(usage.data.paidAuditCredits)} kredit.
             </p>
             {insufficientCredits ? (
               <p className="mt-2 text-sm text-[var(--color-danger)]">

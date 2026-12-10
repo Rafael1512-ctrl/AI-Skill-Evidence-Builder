@@ -138,14 +138,13 @@ export function EnhancementResultView({ enhancement }: { enhancement: CvEnhancem
         <h2 className="text-lg font-medium">Peningkatan selesai</h2>
         <p className="mt-1 text-sm text-[var(--color-content-muted)]">
           {enhancement.creditsCharged} kredit · template {enhancement.templateKey} ·{' '}
-          {formatDateTimeId(enhancement.completedAt ?? enhancement.createdAt)} · versi prompt{' '}
-          {enhancement.promptVersion}
+          {formatDateTimeId(enhancement.completedAt ?? enhancement.createdAt)}
         </p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5">
-          <h3 className="text-base font-medium">Sebelum — CV yang Anda unggah</h3>
+          <h1 className="text-lg font-bold">Sebelum Penyempurnaan</h1>
           {enhancement.originalText ? (
             <pre className="mt-3 max-h-[32rem] overflow-auto text-xs whitespace-pre-wrap text-[var(--color-content-muted)]">
               {enhancement.originalText}
@@ -157,7 +156,7 @@ export function EnhancementResultView({ enhancement }: { enhancement: CvEnhancem
           )}
         </section>
         <section className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5">
-          <h3 className="text-base font-medium">Sesudah — hasil penyempurnaan</h3>
+          <h1 className="text-lg font-bold">Sesudah Penyempurnaan</h1>
           <div className="mt-3">
             <AfterView enhancement={enhancement} />
           </div>
@@ -198,8 +197,7 @@ function ExportPanel({ enhancement }: { enhancement: CvEnhancementDetail }) {
     <section className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5">
       <h3 className="text-base font-medium">Ekspor PDF</h3>
       <p className="mt-1 text-sm text-[var(--color-content-muted)]">
-        Pilih template, lalu unduh CV yang sudah disempurnakan. Isi CV tidak berubah — hanya tata
-        letaknya.
+        Pilih template, lalu unduh CV yang sudah disempurnakan.
       </p>
 
       <div className="mt-3 flex flex-wrap items-end gap-3">

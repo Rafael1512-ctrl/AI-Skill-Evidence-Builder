@@ -570,7 +570,7 @@ export const SCREENING_METHODOLOGY_NOTE = [
   'tentang kejujuran kandidat. UNCERTAIN berarti bukti ambigu sehingga tidak diberi nilai penuh.',
   'Kandidat yang tidak memenuhi syarat wajib (REQUIREMENT_NOT_MET) tetap ditampilkan, tidak',
   'disembunyikan.',
-].join(' ');
+].join('\n');
 
 export const screeningResultPayloadResponseSchema = z.object({
   results: screeningResultPayloadSchema,

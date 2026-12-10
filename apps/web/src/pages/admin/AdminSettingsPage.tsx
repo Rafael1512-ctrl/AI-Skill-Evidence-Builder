@@ -76,15 +76,6 @@ function PricingEditor() {
           >
             <span className="flex flex-col">
               <span className="text-sm font-medium">{item.label}</span>
-              <span className="text-xs text-[var(--color-content-muted)]">
-                {item.feature}
-                {item.isOverride
-                  ? ` · override (diubah ${item.updatedAt ? formatDateTimeId(item.updatedAt) : '-'})`
-                  : ' · default'}
-              </span>
-              <span className="mt-1 max-w-xl text-xs text-[var(--color-content-muted)]">
-                {item.description}
-              </span>
             </span>
             <span className="flex items-center gap-2">
               <input

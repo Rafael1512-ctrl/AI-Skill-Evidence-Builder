@@ -182,14 +182,15 @@ export function AuditResultView({ result }: { result: CvAuditResult }) {
       </Section>
 
       <section className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] p-4 text-xs text-[var(--color-content-muted)]">
-        <p>
-          Berkas: {result.extraction.fileName ?? 'CV'} · {result.extraction.pageCount} halaman ·{' '}
-          {formatNumber(result.extraction.charCount)} karakter · dianalisis{' '}
-          {formatDateTimeId(result.analyzedAt)}
-        </p>
-        <p className="mt-1">
+        <h3 className='text-base font-bold'>Berkas</h3>
+        <p>Nama File : {result.extraction.fileName ?? 'CV'}  </p>
+        <p>Jumlah Halaman : {result.extraction.pageCount}</p>
+        <p>Jumlah Karakter : {formatNumber(result.extraction.charCount)}</p>
+        <p>Tanggal : {formatDateTimeId(result.analyzedAt)}</p>
+       
+        {/* <p className="mt-1">
           Mesin: {result.provider} / {result.model} · versi prompt {result.promptVersion}
-        </p>
+        </p> */}
         <p className="mt-1">
           {result.ephemeral
             ? 'Karena Anda belum masuk, berkas ini diproses di memori dan tidak disimpan.'

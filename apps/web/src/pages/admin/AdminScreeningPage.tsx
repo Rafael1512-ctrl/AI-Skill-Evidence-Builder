@@ -59,15 +59,9 @@ function JobsPanel() {
                       <BriefcaseBusiness aria-hidden className="h-4 w-4 text-emerald-600" />
                       {job.title}
                     </span>
-                    <span className="mt-1 block font-mono text-xs text-[var(--color-content-muted)]">
-                      {job.id}
-                    </span>
                   </td>
                   <td className="px-5 py-3">
                     <span className="block">{job.ownerEmail}</span>
-                    <span className="block font-mono text-xs text-[var(--color-content-muted)]">
-                      {job.userId}
-                    </span>
                   </td>
                   <td className="px-5 py-3">
                     <span className="rounded-full bg-[var(--color-surface-muted)] px-2 py-1 text-xs font-medium">
@@ -139,15 +133,9 @@ function FailedCandidatesPanel() {
                 <tr key={candidate.id}>
                   <td className="px-5 py-3">
                     <span className="block font-medium">{candidate.candidateName}</span>
-                    <span className="block text-xs text-[var(--color-content-muted)]">
-                      {candidate.fileName}
-                    </span>
                   </td>
                   <td className="px-5 py-3">
                     <span className="block">{candidate.jobTitle}</span>
-                    <span className="block font-mono text-xs text-[var(--color-content-muted)]">
-                      {candidate.jobId}
-                    </span>
                   </td>
                   <td className="px-5 py-3">{candidate.attempts}</td>
                   <td className="max-w-sm px-5 py-3 text-xs text-red-600">

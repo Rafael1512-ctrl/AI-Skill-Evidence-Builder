@@ -181,9 +181,6 @@ function LedgerTable() {
                   <td className="px-5 py-3">{formatCredits(transaction.balanceAfter)}</td>
                   <td className="max-w-sm px-5 py-3 text-xs text-[var(--color-content-muted)]">
                     {transaction.description}
-                    {transaction.feature ? (
-                      <span className="block font-medium">{transaction.feature}</span>
-                    ) : null}
                   </td>
                 </tr>
               ))}

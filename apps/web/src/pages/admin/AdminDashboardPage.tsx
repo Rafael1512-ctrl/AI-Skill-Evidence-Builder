@@ -112,7 +112,7 @@ export function AdminDashboardPage() {
               hint={
                 margin === null
                   ? `${data.ai.requestsLast30Days} permintaan`
-                  : `${data.ai.requestsLast30Days} permintaan · margin ${margin.toFixed(2)}x`
+                  : `${data.ai.requestsLast30Days} permintaan`
               }
               tone="blue"
             />

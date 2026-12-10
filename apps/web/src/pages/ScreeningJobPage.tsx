@@ -633,10 +633,6 @@ export function ScreeningJobPage() {
           <p className="text-sm font-medium">Detail batch {selectedBatch.batchNumber}</p>
         ) : null}
         <p className="text-sm text-[var(--color-content-muted)]">{detail.description}</p>
-        <p className="text-xs text-[var(--color-content-muted)]">
-          Konfigurasi skor {detail.scoringConfigurationVersion} · versi preferensi{' '}
-          {detail.preferenceVersion} · versi prompt {detail.promptVersion}
-        </p>
       </header>
 
       <section
@@ -953,7 +949,7 @@ export function ScreeningJobPage() {
         )}
 
         {results.data ? (
-          <p className="text-xs text-[var(--color-content-muted)]">
+          <p className="text-xs text-[var(--color-content-muted)] whitespace-pre-line">
             {results.data.results.methodologyNote}
           </p>
         ) : null}

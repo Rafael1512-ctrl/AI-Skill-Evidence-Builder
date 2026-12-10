@@ -81,15 +81,9 @@ export function AdminAiUsagePage() {
                     </td>
                     <td className="px-5 py-3">
                       <span className="block font-medium">{row.feature}</span>
-                      <span className="block text-xs text-[var(--color-content-muted)]">
-                        {row.promptVersion ?? 'tanpa prompt version'}
-                      </span>
                     </td>
                     <td className="px-5 py-3">
                       <span className="block">{row.model}</span>
-                      <span className="block text-xs text-[var(--color-content-muted)]">
-                        {row.provider}
-                      </span>
                     </td>
                     <td className="px-5 py-3">{formatNumber(row.requestCount)}</td>
                     <td className="px-5 py-3 text-xs text-[var(--color-content-muted)]">
@@ -99,12 +93,6 @@ export function AdminAiUsagePage() {
                     </td>
                     <td className="px-5 py-3">
                       {row.estimatedCostUsd === null ? '—' : `$${row.estimatedCostUsd.toFixed(4)}`}
-                      <span className="block text-xs text-[var(--color-content-muted)]">
-                        target{' '}
-                        {row.targetRevenueUsd === null
-                          ? '—'
-                          : `$${row.targetRevenueUsd.toFixed(4)}`}
-                      </span>
                     </td>
                     <td className="px-5 py-3">{formatNumber(row.creditsCharged)}</td>
                     <td className="px-5 py-3">
