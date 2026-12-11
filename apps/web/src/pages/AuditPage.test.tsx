@@ -214,7 +214,7 @@ describe('AuditPage', () => {
     expect(screen.getByText(/72/)).toBeInTheDocument();
     expect(screen.getByText(/tersimpan di akun anda/i)).toBeInTheDocument();
     expect(screen.getByText(/memakai kuota gratis \(1\/5 hari ini\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/versi prompt JOB_SEEKER_AUDIT_V1/)).toBeInTheDocument();
+    expect(screen.getByText(/^nama file\s*:\s*cv\.pdf$/i)).toBeInTheDocument();
 
     const call = fetchMock.mock.calls.find(
       ([url, init]) =>

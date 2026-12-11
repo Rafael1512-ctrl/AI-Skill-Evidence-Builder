@@ -214,14 +214,13 @@ describe('EnhancePage', () => {
     await user.type(screen.getByLabelText(/posisi target/i), 'Backend Engineer');
     await user.click(screen.getByRole('button', { name: /sempurnakan cv/i }));
 
-    expect(await screen.findByText(/sebelum — cv yang anda unggah/i)).toBeInTheDocument();
-    expect(screen.getByText(/sesudah — hasil penyempurnaan/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sebelum Penyempurnaan' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Sesudah Penyempurnaan' })).toBeVisible();
     expect(screen.getByText('Backend engineer dengan pengalaman lima tahun.')).toBeInTheDocument();
     expect(screen.getByText(/kalimat dirapikan/i)).toBeInTheDocument();
     expect(screen.getByText(/angka pencapaian belum tersedia di cv/i)).toBeInTheDocument();
     expect(screen.getAllByText(/kutipan sumber/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/versi prompt JOB_SEEKER_ENHANCE_V1/)).toBeInTheDocument();
-    expect(screen.getAllByText(/5 kredit/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/5 kredit · template ATS_MINIMAL/)).toBeVisible();
 
     const call = fetchMock.mock.calls.find(([url]) => String(url).includes('/api/cv/enhance'));
     expect(call).toBeDefined();
@@ -293,7 +292,7 @@ describe('EnhancePage', () => {
 
     renderEnhance('/enhance?enhancementId=enh-1');
 
-    expect(await screen.findByText(/sesudah — hasil penyempurnaan/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sesudah Penyempurnaan' })).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith('/api/cv/enhancements/enh-1', expect.anything());
   });
 
@@ -411,7 +410,7 @@ describe('EnhancePage', () => {
         new File(['%PDF-1.4'], 'cv.pdf', { type: 'application/pdf' }),
       );
       await user.click(screen.getByRole('button', { name: /sempurnakan cv/i }));
-      await screen.findByText(/sebelum — cv yang anda unggah/i);
+      await screen.findByRole('heading', { name: 'Peningkatan selesai' });
     }
 
     function optionsOf(body: FormData | null): Record<string, unknown> {
@@ -496,7 +495,7 @@ describe('EnhancePage', () => {
     await user.click(screen.getByLabelText(/gunakan data profil saya/i));
     await user.click(screen.getByRole('button', { name: /sempurnakan cv/i }));
 
-    await screen.findByText(/sebelum — cv yang anda unggah/i);
+    await screen.findByRole('heading', { name: 'Peningkatan selesai' });
     const options = JSON.parse(String((submitted as unknown as FormData).get('options'))) as Record<
       string,
       unknown
@@ -578,9 +577,7 @@ describe('EnhancePage', () => {
       new File(['%PDF-1.4'], 'cv.pdf', { type: 'application/pdf' }),
     );
     await user.click(screen.getByRole('button', { name: /sempurnakan cv/i }));
-    await screen.findByText(/sesudah — hasil penyempurnaan/i);
-
-    expect(screen.getByText('1 kredit per unduhan')).toBeInTheDocument();
+    expect(await screen.findByText('1 kredit per unduhan')).toBeVisible();
     await user.click(screen.getByRole('button', { name: /unduh pdf/i }));
 
     expect(await screen.findByRole('status')).toHaveTextContent(

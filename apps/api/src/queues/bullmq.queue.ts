@@ -70,8 +70,8 @@ export class BullMqScreeningQueue implements ScreeningQueue {
           isFinalAttempt: false,
         },
         opts: {
-          // A stable id makes a repeated enqueue for the same candidate a no-op.
-          jobId: `${input.reservationId ?? input.jobId}:${candidateId}`,
+          // BullMQ reserves colons. Keep the ID stable for retries of the same candidate.
+          jobId: `${input.reservationId ?? input.jobId}-${candidateId}`,
           attempts: this.options.attempts,
           backoff: { type: 'exponential', delay: this.options.backoffMs },
         },

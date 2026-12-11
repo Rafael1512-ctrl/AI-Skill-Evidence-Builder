@@ -40,7 +40,7 @@ interface QueueOptions {
 }
 
 function jobKey(kind: CvProcessingJobKind, id: string): string {
-  return `${kind}:${id}`;
+  return `${kind}-${id}`;
 }
 
 export class InProcessCvProcessingQueue implements CvProcessingQueue {
