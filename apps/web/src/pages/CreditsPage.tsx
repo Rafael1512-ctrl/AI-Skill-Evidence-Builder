@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { CreditCard, Coins, ReceiptText, RefreshCw } from 'lucide-react';
 
 import {
   formatCredits,
@@ -530,6 +530,68 @@ function TransactionHistory() {
   );
 }
 
+type CreditsTab = 'summary' | 'credits' | 'topups';
+
+const CREDITS_TABS: Array<{ id: CreditsTab; label: string; icon: typeof CreditCard }> = [
+  { id: 'summary', label: 'Saldo & harga', icon: Coins },
+  { id: 'credits', label: 'Riwayat kredit', icon: ReceiptText },
+  { id: 'topups', label: 'Riwayat top-up', icon: CreditCard },
+];
+
+function CreditsTabs({ status }: { status: ReturnType<typeof useAuth>['status'] }) {
+  const [tab, setTab] = useState<CreditsTab>('summary');
+  const signedIn = status === 'signed-in';
+
+  return (
+    <section className="flex flex-col gap-6" aria-label="Kredit dan riwayat">
+      {signedIn ? (
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Kredit dan riwayat">
+          {CREDITS_TABS.map((item) => {
+            const Icon = item.icon;
+            const selected = tab === item.id;
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition ${
+                  selected
+                    ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-[var(--color-brand-contrast)]'
+                    : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] text-[var(--color-content-muted)] hover:text-[var(--color-content)]'
+                }`}
+              >
+                <Icon aria-hidden className="h-4 w-4" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {tab === 'credits' && signedIn ? (
+        <div role="tabpanel">
+          <TransactionHistory />
+        </div>
+      ) : tab === 'topups' && signedIn ? (
+        <div role="tabpanel">
+          <PaymentHistorySection />
+        </div>
+      ) : (
+        <div role={signedIn ? 'tabpanel' : undefined}>
+          <div className="flex flex-col gap-8">
+            <WalletCard />
+            <TopUpSection />
+            <PricingSection />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /**
  * Credits and pricing.
  *
@@ -555,11 +617,7 @@ export function CreditsPage() {
         </p>
       </header>
 
-      <WalletCard />
-      <PricingSection />
-      <TopUpSection />
-      <PaymentHistorySection />
-      <TransactionHistory />
+      <CreditsTabs status={status} />
     </div>
   );
 }

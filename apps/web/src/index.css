@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Design tokens for the AI Skill Evidence Builder.
  *
@@ -27,7 +29,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(.light) {
+  :root:not(.light):not(.dark) {
     --color-surface: oklch(19% 0.02 265);
     --color-surface-muted: oklch(23% 0.02 265);
     --color-surface-raised: oklch(26% 0.02 265);
@@ -37,8 +39,21 @@
   }
 }
 
+:root.dark {
+  --color-surface: oklch(19% 0.02 265);
+  --color-surface-muted: oklch(23% 0.02 265);
+  --color-surface-raised: oklch(26% 0.02 265);
+  --color-border-subtle: oklch(32% 0.02 265);
+  --color-content: oklch(96% 0.005 265);
+  --color-content-muted: oklch(72% 0.02 265);
+}
+
 html {
-  color-scheme: dark light;
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 body {

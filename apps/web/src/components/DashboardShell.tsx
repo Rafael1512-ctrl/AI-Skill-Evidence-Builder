@@ -20,6 +20,7 @@ import { formatCredits } from '@aseb/shared';
 
 import { useAuth } from '../lib/auth.js';
 import { useWalletQuery } from '../lib/credits.js';
+import { ThemeToggle } from './ThemeToggle.js';
 
 export type DashboardRole = 'job-seeker' | 'hrd';
 
@@ -285,6 +286,7 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
           </div>
 
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <Link
               to={accountPath('/credits', role)}
               className="flex items-center gap-2 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-3 py-2 text-sm"

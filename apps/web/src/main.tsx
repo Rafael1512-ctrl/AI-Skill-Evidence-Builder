@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './App.js';
 import './index.css';
+import { initializeTheme } from './lib/theme.js';
+
+initializeTheme();
 
 const container = document.getElementById('root');
 if (!container) {

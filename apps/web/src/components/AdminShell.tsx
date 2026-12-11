@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../lib/auth.js';
+import { ThemeToggle } from './ThemeToggle.js';
 
 interface AdminNavItem {
   label: string;
@@ -265,9 +266,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <p className="text-sm font-semibold">Konsol operasional</p>
             </div>
           </div>
-          <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
-            ADMIN
-          </span>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
+              ADMIN
+            </span>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">

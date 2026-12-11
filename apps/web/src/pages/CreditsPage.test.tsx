@@ -207,11 +207,12 @@ describe('CreditsPage', () => {
   it('shows the wallet balance and ledger for a signed-in user', async () => {
     window.localStorage.setItem('aseb.access-token', 'test-token');
     mockApi();
-    renderCredits();
+    const { user } = renderCredits();
 
     expect(await screen.findByText('90 Kredit')).toBeInTheDocument();
     expect(screen.getByText('100 Kredit')).toBeInTheDocument();
 
+    await user.click(await screen.findByRole('tab', { name: /riwayat kredit/i }));
     expect(await screen.findByRole('heading', { name: /riwayat kredit/i })).toBeInTheDocument();
     expect(screen.getByText('Top-up')).toBeInTheDocument();
     expect(screen.getByText('+50')).toBeInTheDocument();
@@ -223,6 +224,7 @@ describe('CreditsPage', () => {
     mockApi({ totalTransactions: 25 });
     const { user } = renderCredits();
 
+    await user.click(await screen.findByRole('tab', { name: /riwayat kredit/i }));
     await screen.findByText('Top-up');
     expect(screen.getByText('Halaman 1 dari 2')).toBeInTheDocument();
 
@@ -239,8 +241,9 @@ describe('CreditsPage', () => {
   it('shows an empty state when the ledger has no entries', async () => {
     window.localStorage.setItem('aseb.access-token', 'test-token');
     mockApi({ totalTransactions: 0 });
-    renderCredits();
+    const { user } = renderCredits();
 
+    await user.click(await screen.findByRole('tab', { name: /riwayat kredit/i }));
     expect(await screen.findByText(/belum ada perubahan kredit/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /berikutnya/i })).not.toBeInTheDocument();
   });
@@ -313,11 +316,40 @@ describe('CreditsPage', () => {
   it('lists previous top-up attempts with their status', async () => {
     window.localStorage.setItem('aseb.access-token', 'test-token');
     mockApi({ paymentItems: [COMPLETED_PAYMENT] });
-    renderCredits();
+    const { user } = renderCredits();
 
+    await user.click(await screen.findByRole('tab', { name: /riwayat top-up/i }));
     expect(await screen.findByRole('heading', { name: /riwayat top-up/i })).toBeInTheDocument();
     expect(await screen.findByText('Selesai')).toBeInTheDocument();
     expect(await screen.findByText(/TOPUP-TEST-1/)).toBeInTheDocument();
+  });
+
+  it('switches between credit ledger and top-up history', async () => {
+    window.localStorage.setItem('aseb.access-token', 'test-token');
+    mockApi({ paymentItems: [COMPLETED_PAYMENT] });
+    const { user } = renderCredits();
+
+    expect(await screen.findByRole('tab', { name: /saldo & harga/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tablist', { name: /kredit dan riwayat/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /riwayat kredit/i }));
+    expect(await screen.findByRole('heading', { name: /riwayat kredit/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /riwayat kredit/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    await user.click(screen.getByRole('tab', { name: /riwayat top-up/i }));
+
+    expect(await screen.findByRole('heading', { name: /riwayat top-up/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /riwayat kredit/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /riwayat top-up/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   it('offers a way back to the landing page', async () => {
