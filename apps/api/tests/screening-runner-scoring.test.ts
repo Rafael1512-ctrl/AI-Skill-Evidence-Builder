@@ -29,7 +29,13 @@ const ENVELOPE = {
   model: 'stub-1',
   processedAt: '2026-09-26T10:00:00.000Z',
   grounding: { droppedQuotes: 0, downgradedCriteria: 0, pageVerification: 'unavailable' },
-  evidence: { candidateName: 'Andi', summary: 'Ringkasan', gaps: [], uncertainties: [], criteria: [] },
+  evidence: {
+    candidateName: 'Andi',
+    summary: 'Ringkasan',
+    gaps: [],
+    uncertainties: [],
+    criteria: [],
+  },
 };
 
 function fakeRepository() {

@@ -103,7 +103,8 @@ export function AuditHistoryPage() {
         </div>
       ) : null}
 
-      <Link to="/audit" 
+      <Link
+        to="/audit"
         className="w-fit rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-medium text-[var(--color-brand-contrast)]"
       >
         Kembali ke Audit CV

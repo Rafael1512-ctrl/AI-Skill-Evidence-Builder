@@ -9,6 +9,7 @@ import {
   type TestimonialCategory,
 } from '@aseb/shared';
 
+import { PublicHeader } from '../components/PublicHeader.js';
 import { ApiError } from '../lib/api.js';
 import {
   useMyTestimonialForSourceQuery,
@@ -211,7 +212,7 @@ export function TestimonialForm({
       </label>
 
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-[var(--color-danger-ink)]">
           {error}
         </p>
       ) : null}
@@ -239,90 +240,94 @@ export function TestimonialsPage() {
   const mine = useMyTestimonialsQuery();
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-3xl flex-col gap-8 px-6 py-16">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Testimoni pengguna</h1>
-        <p className="text-sm text-[var(--color-content-muted)]">
-          Ditulis oleh pengguna untuk hasil audit atau peningkatan CV yang benar-benar selesai, dan
-          ditinjau admin sebelum tampil. Kami tidak menampilkan nama atau email akun tanpa izin.
-        </p>
-      </header>
+    <>
+      <PublicHeader />
+      <main className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-3xl flex-col gap-8 px-6 py-12">
+        <header className="flex flex-col gap-2">
+          <h1 className="text-3xl font-semibold tracking-tight">Testimoni pengguna</h1>
+          <p className="text-sm text-[var(--color-content-muted)]">
+            Ditulis oleh pengguna untuk hasil audit atau peningkatan CV yang benar-benar selesai,
+            dan ditinjau admin sebelum tampil. Kami tidak menampilkan nama atau email akun tanpa
+            izin.
+          </p>
+        </header>
 
-      <div role="group" aria-label="Filter kategori testimoni" className="flex flex-wrap gap-2">
-        {CATEGORY_FILTERS.map((filter) => (
-          <button
-            key={filter.label}
-            type="button"
-            aria-pressed={category === filter.value}
-            onClick={() => setCategory(filter.value)}
-            className={`rounded-full border px-3 py-1 text-sm font-medium ${
-              category === filter.value
-                ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-white'
-                : 'border-[var(--color-border-subtle)]'
-            }`}
-          >
-            {filter.label}
-          </button>
-        ))}
-      </div>
+        <div role="group" aria-label="Filter kategori testimoni" className="flex flex-wrap gap-2">
+          {CATEGORY_FILTERS.map((filter) => (
+            <button
+              key={filter.label}
+              type="button"
+              aria-pressed={category === filter.value}
+              onClick={() => setCategory(filter.value)}
+              className={`rounded-full border px-3 py-1 text-sm font-medium ${
+                category === filter.value
+                  ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-white'
+                  : 'border-[var(--color-border-subtle)]'
+              }`}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
 
-      {testimonials.isPending ? <p className="text-sm">Memuat…</p> : null}
-      {testimonials.isError ? (
-        <p role="alert" className="text-sm text-red-600">
-          {(testimonials.error as Error).message}
-        </p>
-      ) : null}
-      {testimonials.data && testimonials.data.testimonials.items.length === 0 ? (
-        <p className="text-sm text-[var(--color-content-muted)]">
-          Belum ada testimoni yang tayang.
-        </p>
-      ) : null}
+        {testimonials.isPending ? <p className="text-sm">Memuat…</p> : null}
+        {testimonials.isError ? (
+          <p role="alert" className="text-sm text-[var(--color-danger-ink)]">
+            {(testimonials.error as Error).message}
+          </p>
+        ) : null}
+        {testimonials.data && testimonials.data.testimonials.items.length === 0 ? (
+          <p className="text-sm text-[var(--color-content-muted)]">
+            Belum ada testimoni yang tayang.
+          </p>
+        ) : null}
 
-      <ul className="flex flex-col gap-3">
-        {testimonials.data?.testimonials.items.map((testimonial) => (
-          <li
-            key={testimonial.id}
-            className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{testimonial.displayName}</span>
-                <TestimonialCategoryBadge category={testimonial.category} />
-              </span>
-              <RatingStars rating={testimonial.rating} />
-            </div>
-            <p className="mt-2 text-sm">{testimonial.comment}</p>
-            <p className="mt-1 text-xs text-[var(--color-content-muted)]">
-              {formatDateTimeId(testimonial.createdAt)}
-            </p>
-          </li>
-        ))}
-      </ul>
-
-      {mine.data && mine.data.testimonials.total > 0 ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-medium">Testimoni saya</h2>
-          <ul className="flex flex-col gap-1 text-sm text-[var(--color-content-muted)]">
-            {mine.data.testimonials.items.map((testimonial) => (
-              <li key={testimonial.id} className="flex flex-wrap items-center gap-2">
-                <TestimonialCategoryBadge category={testimonial.category} />
-                <span>
-                  {testimonial.status === 'APPROVED'
-                    ? 'Tayang'
-                    : testimonial.status === 'PENDING'
-                      ? 'Menunggu moderasi'
-                      : 'Tidak ditayangkan'}{' '}
-                  · {testimonial.comment.slice(0, 60)}
+        <ul className="flex flex-col gap-3">
+          {testimonials.data?.testimonials.items.map((testimonial) => (
+            <li
+              key={testimonial.id}
+              className="rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{testimonial.displayName}</span>
+                  <TestimonialCategoryBadge category={testimonial.category} />
                 </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+                <RatingStars rating={testimonial.rating} />
+              </div>
+              <p className="mt-2 text-sm">{testimonial.comment}</p>
+              <p className="mt-1 text-xs text-[var(--color-content-muted)]">
+                {formatDateTimeId(testimonial.createdAt)}
+              </p>
+            </li>
+          ))}
+        </ul>
 
-      <Link to="/" className="text-sm font-medium text-[var(--color-brand)]">
-        ← Kembali ke beranda
-      </Link>
-    </main>
+        {mine.data && mine.data.testimonials.total > 0 ? (
+          <section className="flex flex-col gap-2">
+            <h2 className="font-medium">Testimoni saya</h2>
+            <ul className="flex flex-col gap-1 text-sm text-[var(--color-content-muted)]">
+              {mine.data.testimonials.items.map((testimonial) => (
+                <li key={testimonial.id} className="flex flex-wrap items-center gap-2">
+                  <TestimonialCategoryBadge category={testimonial.category} />
+                  <span>
+                    {testimonial.status === 'APPROVED'
+                      ? 'Tayang'
+                      : testimonial.status === 'PENDING'
+                        ? 'Menunggu moderasi'
+                        : 'Tidak ditayangkan'}{' '}
+                    · {testimonial.comment.slice(0, 60)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <Link to="/" className="text-sm font-medium text-[var(--color-brand)]">
+          ← Kembali ke beranda
+        </Link>
+      </main>
+    </>
   );
 }

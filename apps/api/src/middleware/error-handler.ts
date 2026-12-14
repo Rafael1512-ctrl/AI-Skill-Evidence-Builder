@@ -23,7 +23,10 @@ function fromMulter(error: MulterError): AppError {
     return AppError.fileTooLarge();
   }
   if (error.code === 'LIMIT_FILE_COUNT' || error.code === 'LIMIT_UNEXPECTED_FILE') {
-    return AppError.validation({ multerCode: error.code }, 'Jumlah atau nama field file tidak sesuai.');
+    return AppError.validation(
+      { multerCode: error.code },
+      'Jumlah atau nama field file tidak sesuai.',
+    );
   }
   return AppError.validation({ multerCode: error.code }, 'Berkas tidak dapat diproses.');
 }
@@ -50,7 +53,12 @@ export function errorHandler(
         : AppError.internal(error);
 
   const log = req.log ?? logger;
-  const context = { requestId: req.requestId, code: appError.code, path: req.originalUrl, method: req.method };
+  const context = {
+    requestId: req.requestId,
+    code: appError.code,
+    path: req.originalUrl,
+    method: req.method,
+  };
 
   if (appError.status >= 500) {
     log.error({ ...context, err: appError.cause ?? appError }, 'Request failed');
@@ -61,7 +69,9 @@ export function errorHandler(
   const body: ApiErrorBody = {
     error: {
       code: appError.code,
-      message: appError.expose ? appError.message : DEFAULT_ERROR_MESSAGES_ID[ERROR_CODES.INTERNAL_ERROR],
+      message: appError.expose
+        ? appError.message
+        : DEFAULT_ERROR_MESSAGES_ID[ERROR_CODES.INTERNAL_ERROR],
       ...(appError.expose && appError.details !== undefined ? { details: appError.details } : {}),
       requestId: req.requestId,
     },

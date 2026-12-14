@@ -16,17 +16,15 @@ import { enhanceCvUploadBodySchema } from '@aseb/shared';
 
 describe('enhance multipart options', () => {
   it('keeps every option the client sent', () => {
-    const parsed = enhanceCvUploadBodySchema.parse(
-      {
-        options: JSON.stringify({
-          targetPosition: 'Backend Engineer',
-          targetCareer: 'Teknologi',
-          linkedinUrl: 'https://linkedin.com/in/budi',
-          additionalNotes: 'Tolong tonjolkan pengalaman Node.js.',
-          useProfileContext: true,
-        }),
-      },
-    );
+    const parsed = enhanceCvUploadBodySchema.parse({
+      options: JSON.stringify({
+        targetPosition: 'Backend Engineer',
+        targetCareer: 'Teknologi',
+        linkedinUrl: 'https://linkedin.com/in/budi',
+        additionalNotes: 'Tolong tonjolkan pengalaman Node.js.',
+        useProfileContext: true,
+      }),
+    });
 
     expect(parsed.options).toMatchObject({
       targetPosition: 'Backend Engineer',

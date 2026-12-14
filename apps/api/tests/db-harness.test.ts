@@ -33,7 +33,9 @@ describe('database harness', () => {
     expect(created.role).toBe('USER');
     expect(created.emailVerified).toBe(false);
 
-    const found = await ctx.prisma.user.findUniqueOrThrow({ where: { email: 'harness@example.com' } });
+    const found = await ctx.prisma.user.findUniqueOrThrow({
+      where: { email: 'harness@example.com' },
+    });
     expect(found.fullName).toBe('Harness User');
   });
 
@@ -55,13 +57,17 @@ describe('database harness', () => {
 
     const after = await ctx.prisma.user.count();
     expect(after).toBe(before);
-    expect(await ctx.prisma.user.findUnique({ where: { email: 'rollback@example.com' } })).toBeNull();
+    expect(
+      await ctx.prisma.user.findUnique({ where: { email: 'rollback@example.com' } }),
+    ).toBeNull();
   });
 
   it('stores and reads enum values', async () => {
     const job = await ctx.prisma.screeningJob.create({
       data: {
-        userId: (await ctx.prisma.user.findUniqueOrThrow({ where: { email: 'harness@example.com' } })).id,
+        userId: (
+          await ctx.prisma.user.findUniqueOrThrow({ where: { email: 'harness@example.com' } })
+        ).id,
         title: 'Backend Engineer',
         description: 'Screening job used by the harness smoke test.',
         scoringConfigurationVersion: 'test',

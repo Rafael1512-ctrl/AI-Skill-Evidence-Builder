@@ -157,12 +157,12 @@ never sends a price, it only mirrors `GET /credits/pricing` for the disclosure t
 individual verification only select candidates with `verificationStatus === 'NOT_CHECKED'`; the
 bulk button and per-CV actions use the server estimate, and per-CV actions disappear after success.
 The bulk action reserves before the first fetch and settles once for billable candidates; cached,
-unreachable and unprocessed candidates are not charged. Cancellation is graceful: the active CV
-finishes and stores its result, then the queue stops before the next CV and the unused hold is
-released in the same atomic settlement. `runId` prevents a stale cancel request from cancelling a
-later run. Cancellation state is persisted with the screening job, so API and BullMQ worker
-processes can coordinate. The screening page shows a cancellation summary with successful CVs,
-remaining CVs, and refunded credits once the active CV finishes.
+unreachable and unprocessed candidates are not charged. Cancellation is graceful: for candidate scoring, cancellation state (`cancelledAt`) is persisted in
+PostgreSQL so API and BullMQ worker processes coordinate across containers; for bulk link
+verification (which executes inside the API process), cancellation is tracked by `runId` on that
+API instance so the active CV finishes before stopping and settling unused credits. The screening
+page shows a cancellation summary with successful CVs, remaining CVs, and refunded credits once
+active work finishes.
 
 ### Testimonials
 
@@ -261,7 +261,7 @@ is re-read from the database per request, so a stale or forged token claim chang
 | GET    | `/admin/users`                 | Paginated users with wallet balances; `search` and `role` filters                                                                                                                        |
 | GET    | `/admin/transactions`          | System-wide ledger                                                                                                                                                                       |
 | GET    | `/admin/payments`              | Every payment attempt                                                                                                                                                                    |
-| GET    | `/admin/webhook-events`        | Deliveries, including rejected signatures and processing errors                                                                                                                          |
+| GET    | `/admin/webhook-events`        | Verified deliveries and processing errors (invalid signatures are rejected `403` before persistence)                                                                                     |
 | GET    | `/admin/ai-usage`              | Provider cost and margin (internal; never user-facing)                                                                                                                                   |
 | GET    | `/admin/jobs`                  | Screening jobs with their owner                                                                                                                                                          |
 | GET    | `/admin/failed-candidates`     | Failed candidates with the reason and attempt count                                                                                                                                      |

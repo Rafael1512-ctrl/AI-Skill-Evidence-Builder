@@ -1,9 +1,11 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { LIMITS, formatDateTimeId, formatNumber } from '@aseb/shared';
 
 import { AuditResultView } from '../components/AuditResultView.js';
+import { FileDropzone } from '../components/FileDropzone.js';
+import { ProcessingBanner } from '../components/ProcessingBanner.js';
 import { ApiError } from '../lib/api.js';
 import { useAuditCvMutation, useAuditJobQuery, useAuditUsageQuery } from '../lib/cvAudit.js';
 import { TestimonialForm } from './TestimonialsPage.js';
@@ -25,8 +27,8 @@ export function AuditPage() {
     usage.data !== undefined &&
     usage.data.availableCredits < usage.data.paidAuditCredits;
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const selected = event.target.files?.[0] ?? null;
+  function handleFilesSelected(selectedFiles: File[]) {
+    const selected = selectedFiles[0] ?? null;
     setLocalError(null);
 
     if (selected && !/\.pdf$/i.test(selected.name)) {
@@ -129,23 +131,22 @@ export function AuditPage() {
 
       <form
         onSubmit={handleSubmit}
-        className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5"
+        className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5"
       >
-        <label htmlFor={fileInputId} className="text-sm font-medium">
-          Berkas CV (PDF, maksimal {MAX_PDF_MB} MB)
-        </label>
-        <input
+        <FileDropzone
           id={fileInputId}
-          type="file"
+          label={`Berkas CV (PDF, maksimal ${MAX_PDF_MB} MB)`}
           accept="application/pdf,.pdf"
-          onChange={handleFileChange}
-          className="w-full cursor-pointer rounded-lg border border-[var(--color-border-subtle)] bg-transparent px-3 py-2 text-sm file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-[var(--color-surface-muted)] file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-[var(--color-content)] file:transition-colors hover:file:bg-[var(--color-border-subtle)]"
+          helperText="Seret dan lepas berkas PDF di sini, atau klik untuk memilih dari perangkat."
+          files={file ? [file] : []}
+          disabled={audit.isPending || activeJob !== null}
+          onSelectFiles={handleFilesSelected}
         />
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
             disabled={audit.isPending || activeJob !== null}
-            className="rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-medium text-[var(--color-brand-contrast)] disabled:opacity-60"
+            className="rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] transition-colors hover:bg-[var(--color-brand-strong)] disabled:opacity-60"
           >
             {audit.isPending || activeJob
               ? 'Audit sedang diproses…'
@@ -164,9 +165,9 @@ export function AuditPage() {
       {errorMessage ? (
         <div
           role="alert"
-          className="rounded-[var(--radius-card)] border border-[var(--color-danger)]/50 p-4 text-sm"
+          className="rounded-[var(--radius-card)] border border-[var(--color-danger)]/50 bg-[var(--color-danger-soft)]/50 p-4 text-sm"
         >
-          <p className="font-medium text-[var(--color-danger)]">{errorMessage}</p>
+          <p className="font-medium text-[var(--color-danger-ink)]">{errorMessage}</p>
           {errorHint ? (
             <p className="mt-1 text-xs text-[var(--color-content-muted)]">{errorHint}</p>
           ) : null}
@@ -174,9 +175,11 @@ export function AuditPage() {
       ) : null}
 
       {audit.isPending ? (
-        <p className="text-sm text-[var(--color-content-muted)]">
-          Mengunggah dan menyiapkan audit…
-        </p>
+        <ProcessingBanner
+          phase="uploading"
+          title="Mengunggah dan menyiapkan audit…"
+          description="Berkas PDF sedang divalidasi dan diekstrak teksnya."
+        />
       ) : null}
 
       {job.isPending && auditId ? (
@@ -184,11 +187,17 @@ export function AuditPage() {
       ) : null}
 
       {activeJob ? (
-        <p className="text-sm text-[var(--color-content-muted)]">
-          {activeJob.status === 'QUEUED'
-            ? 'Audit menunggu antrean. Halaman ini dapat di-refresh; proses tetap berjalan.'
-            : 'Audit sedang berjalan di latar belakang. Halaman ini dapat di-refresh.'}
-        </p>
+        <ProcessingBanner
+          phase={activeJob.status === 'QUEUED' ? 'queued' : 'processing'}
+          title={
+            activeJob.status === 'QUEUED' ? 'Dalam antrean proses' : 'Audit sedang diproses AI'
+          }
+          description={
+            activeJob.status === 'QUEUED'
+              ? 'Audit menunggu antrean. Halaman ini dapat di-refresh; proses tetap berjalan.'
+              : 'Audit sedang berjalan di latar belakang. Halaman ini dapat di-refresh.'
+          }
+        />
       ) : null}
 
       {job.data?.status === 'COMPLETED' && job.data.result && job.data.billing ? (
@@ -208,18 +217,20 @@ export function AuditPage() {
         </>
       ) : null}
 
-      <p className="text-sm text-[var(--color-content-muted)]">
-        Ingin memperbaiki CV ini tanpa menambah fakta?{' '}
-        <Link to="/enhance" className="font-medium text-[var(--color-brand)]">
-          Sempurnakan CV
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border-subtle)] pt-4">
+        <p className="text-sm text-[var(--color-content-muted)]">
+          Ingin memperbaiki CV ini tanpa menambah fakta?{' '}
+          <Link to="/enhance" className="font-medium text-[var(--color-brand-ink)] hover:underline">
+            Sempurnakan CV
+          </Link>
+        </p>
+        <Link
+          to="/audit/history"
+          className="w-fit rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-4 py-2 text-sm font-medium transition-colors hover:bg-[var(--color-surface-muted)]"
+        >
+          Lihat riwayat audit
         </Link>
-      </p>
-      <Link
-        to="/audit/history"
-        className="w-fit rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-medium text-[var(--color-brand-contrast)]"
-      >
-        Lihat riwayat audit
-      </Link>
+      </div>
     </div>
   );
 }

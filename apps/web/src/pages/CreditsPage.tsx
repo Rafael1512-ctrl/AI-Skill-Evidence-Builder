@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useRef, useState, type KeyboardEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { useQueryClient } from '@tanstack/react-query';
 import { CreditCard, Coins, ReceiptText, RefreshCw } from 'lucide-react';
@@ -259,7 +259,7 @@ function PaymentPanel({ payment, onClose }: { payment: PaymentTransaction; onClo
           href={current.paymentUrl}
           target="_blank"
           rel="noreferrer"
-          className="mt-3 inline-block rounded-lg bg-[var(--color-brand)] px-3 py-1.5 text-sm font-medium text-white"
+          className="mt-3 inline-block rounded-lg bg-[var(--color-brand)] px-3.5 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] transition-colors hover:bg-[var(--color-brand-strong)]"
         >
           Buka halaman pembayaran
         </a>
@@ -355,20 +355,35 @@ function TopUpSection() {
         {packages.data?.map((item) => (
           <li
             key={item.id}
-            className={`flex flex-col gap-2 rounded-[var(--radius-card)] border p-4 ${
+            className={`flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border p-5 ${
               item.highlight
-                ? 'border-[var(--color-brand)] bg-[var(--color-surface-raised)]'
+                ? 'border-[var(--color-brand)] bg-[var(--color-surface-raised)] ring-1 ring-[var(--color-brand)]/25'
                 : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)]'
             }`}
           >
-            <p className="font-medium">{item.label}</p>
-            <p className="text-sm text-[var(--color-content-muted)]">{formatIdr(item.priceIdr)}</p>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-base font-semibold">{item.label}</p>
+                {item.highlight ? (
+                  <span className="rounded-full bg-[var(--color-brand-soft)] px-2 py-0.5 font-mono-tabular text-[10px] font-semibold tracking-wide text-[var(--color-brand-ink)] uppercase">
+                    Rekomendasi
+                  </span>
+                ) : null}
+              </div>
+              <p className="font-mono-tabular mt-1.5 text-lg font-semibold">
+                {formatIdr(item.priceIdr)}
+              </p>
+            </div>
             {status === 'signed-in' ? (
               <button
                 type="button"
                 onClick={() => void startTopUp(item.id)}
                 disabled={createTopUp.isPending}
-                className="mt-1 rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm disabled:opacity-60"
+                className={`mt-1 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
+                  item.highlight
+                    ? 'bg-[var(--color-brand)] text-[var(--color-brand-contrast)] hover:bg-[var(--color-brand-strong)]'
+                    : 'border border-[var(--color-border-strong)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)]'
+                }`}
               >
                 {createTopUp.isPending ? 'Memproses…' : `Top-up ${item.label}`}
               </button>
@@ -538,25 +553,66 @@ const CREDITS_TABS: Array<{ id: CreditsTab; label: string; icon: typeof CreditCa
   { id: 'topups', label: 'Riwayat top-up', icon: CreditCard },
 ];
 
+function parseCreditsTab(value: string | null): CreditsTab {
+  if (value === 'credits' || value === 'topups' || value === 'summary') return value;
+  return 'summary';
+}
+
 function CreditsTabs({ status }: { status: ReturnType<typeof useAuth>['status'] }) {
-  const [tab, setTab] = useState<CreditsTab>('summary');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tab = parseCreditsTab(searchParams.get('tab'));
   const signedIn = status === 'signed-in';
+
+  function selectTab(nextTab: CreditsTab) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('tab', nextTab);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const count = CREDITS_TABS.length;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % count;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + count) % count;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = count - 1;
+    if (nextIndex === null) return;
+
+    event.preventDefault();
+    const target = CREDITS_TABS[nextIndex];
+    if (!target) return;
+    selectTab(target.id);
+    tabRefs.current[nextIndex]?.focus();
+  }
 
   return (
     <section className="flex flex-col gap-6" aria-label="Kredit dan riwayat">
       {signedIn ? (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Kredit dan riwayat">
-          {CREDITS_TABS.map((item) => {
+          {CREDITS_TABS.map((item, index) => {
             const Icon = item.icon;
             const selected = tab === item.id;
 
             return (
               <button
                 key={item.id}
+                ref={(node) => {
+                  tabRefs.current[index] = node;
+                }}
+                id={`credits-tab-${item.id}`}
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                onClick={() => setTab(item.id)}
+                aria-controls={`credits-panel-${item.id}`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => selectTab(item.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
                 className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition ${
                   selected
                     ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-[var(--color-brand-contrast)]'
@@ -572,15 +628,30 @@ function CreditsTabs({ status }: { status: ReturnType<typeof useAuth>['status'] 
       ) : null}
 
       {tab === 'credits' && signedIn ? (
-        <div role="tabpanel">
+        <div
+          id="credits-panel-credits"
+          role="tabpanel"
+          aria-labelledby="credits-tab-credits"
+          tabIndex={0}
+        >
           <TransactionHistory />
         </div>
       ) : tab === 'topups' && signedIn ? (
-        <div role="tabpanel">
+        <div
+          id="credits-panel-topups"
+          role="tabpanel"
+          aria-labelledby="credits-tab-topups"
+          tabIndex={0}
+        >
           <PaymentHistorySection />
         </div>
       ) : (
-        <div role={signedIn ? 'tabpanel' : undefined}>
+        <div
+          id={signedIn ? 'credits-panel-summary' : undefined}
+          role={signedIn ? 'tabpanel' : undefined}
+          aria-labelledby={signedIn ? 'credits-tab-summary' : undefined}
+          tabIndex={signedIn ? 0 : undefined}
+        >
           <div className="flex flex-col gap-8">
             <WalletCard />
             <TopUpSection />

@@ -125,9 +125,7 @@ export class CvExportService {
       }
     } catch (error) {
       if (!settled) {
-        await this.credits
-          .release(reservation.id, 'Ekspor PDF gagal')
-          .catch(() => undefined);
+        await this.credits.release(reservation.id, 'Ekspor PDF gagal').catch(() => undefined);
       }
       throw error;
     }

@@ -50,7 +50,7 @@ function JobRow({ job }: { job: ScreeningJobSummary }) {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             to={`/screening/${job.id}`}
-            className="truncate font-medium hover:text-emerald-700 dark:hover:text-emerald-300"
+            className="truncate font-medium hover:text-[var(--color-brand-ink)]"
           >
             {job.title}
           </Link>
@@ -150,7 +150,7 @@ export function ScreeningPage() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-xs font-semibold tracking-[0.18em] text-emerald-700 uppercase dark:text-emerald-300">
+          <p className="text-xs font-semibold tracking-[0.18em] text-[var(--color-success-ink)] uppercase">
             Manajemen screening
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Screening kandidat</h1>
@@ -190,7 +190,7 @@ export function ScreeningPage() {
             key={label}
             className="flex items-center gap-3 rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4"
           >
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-success-soft)] text-[var(--color-success-ink)]">
               <Icon aria-hidden className="h-5 w-5" />
             </span>
             <span>
@@ -240,7 +240,7 @@ export function ScreeningPage() {
 
         <section className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5 shadow-sm xl:sticky xl:top-20">
           <div className="flex items-center gap-2">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--color-success-soft)] text-[var(--color-success-ink)]">
               <Plus aria-hidden className="h-4 w-4" />
             </span>
             <div>
@@ -253,7 +253,7 @@ export function ScreeningPage() {
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium">Posisi</span>
               <input
-                className="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 outline-none focus:border-emerald-500"
+                className="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 outline-none focus:border-[var(--color-brand)]"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder="Backend Engineer"
@@ -263,7 +263,7 @@ export function ScreeningPage() {
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium">Deskripsi pekerjaan</span>
               <textarea
-                className="min-h-24 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 outline-none focus:border-emerald-500"
+                className="min-h-24 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 outline-none focus:border-[var(--color-brand)]"
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 placeholder="Tanggung jawab, teknologi, dan konteks tim."
@@ -273,7 +273,7 @@ export function ScreeningPage() {
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium">Kriteria (satu per baris)</span>
               <textarea
-                className="min-h-24 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 outline-none focus:border-emerald-500"
+                className="min-h-24 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 outline-none focus:border-[var(--color-brand)]"
                 value={criteriaText}
                 onChange={(event) => setCriteriaText(event.target.value)}
                 placeholder={'Pengalaman minimal 3 tahun dengan Node.js\nPernah memimpin tim kecil'}
@@ -302,7 +302,7 @@ export function ScreeningPage() {
             <button
               type="submit"
               disabled={createJob.isPending}
-              className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              className="rounded-xl bg-[var(--color-brand)] px-4 py-2.5 text-sm font-semibold text-[var(--color-brand-contrast)] hover:bg-[var(--color-brand-strong)] disabled:opacity-60"
             >
               {createJob.isPending ? 'Membuat…' : 'Buat sesi'}
             </button>

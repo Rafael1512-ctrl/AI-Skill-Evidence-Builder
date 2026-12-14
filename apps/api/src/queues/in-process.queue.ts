@@ -154,9 +154,7 @@ export class InProcessScreeningQueue implements ScreeningQueue {
     const delay = this.options.backoffMs * 2 ** (task.attempt - 1);
     const timer = setTimeout(() => {
       this.retryTimers.delete(timer);
-      this.pending.push(
-        this.newJobData(task, task.candidateId, task.attempt + 1),
-      );
+      this.pending.push(this.newJobData(task, task.candidateId, task.attempt + 1));
       this.pump();
     }, delay);
 

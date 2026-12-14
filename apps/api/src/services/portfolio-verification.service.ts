@@ -202,26 +202,35 @@ export class PortfolioVerificationService {
           })
         : null;
 
-      const outcome = await this.runVerification({
-        candidate,
-        links,
-        userId: input.userId,
-      });
+      try {
+        const outcome = await this.runVerification({
+          candidate,
+          links,
+          userId: input.userId,
+        });
 
-      // Settle for exactly one unit when a page was freshly fetched and summarised; a fresh
-      // snapshot, an unreachable link or nothing to fetch releases the hold instead.
-      const settlement = reservation
-        ? await this.credits.settle({
-            reservationId: reservation.id,
-            quantity: outcome.billable ? 1 : 0,
-            description: outcome.billable
-              ? `Verifikasi bukti untuk kandidat ${candidate.candidateName}`
-              : `Verifikasi bukti tanpa tagihan untuk kandidat ${candidate.candidateName}`,
-            idempotencyKey: `evidence_verification:${reservation.id}`,
-          })
-        : { charged: 0 };
+        // Settle for exactly one unit when a page was freshly fetched and summarised; a fresh
+        // snapshot, an unreachable link or nothing to fetch releases the hold instead.
+        const settlement = reservation
+          ? await this.credits.settle({
+              reservationId: reservation.id,
+              quantity: outcome.billable ? 1 : 0,
+              description: outcome.billable
+                ? `Verifikasi bukti untuk kandidat ${candidate.candidateName}`
+                : `Verifikasi bukti tanpa tagihan untuk kandidat ${candidate.candidateName}`,
+              idempotencyKey: `evidence_verification:${reservation.id}`,
+            })
+          : { charged: 0 };
 
-      return { ...outcome.result, creditsCharged: settlement.charged };
+        return { ...outcome.result, creditsCharged: settlement.charged };
+      } catch (error) {
+        if (reservation) {
+          await this.credits
+            .release(reservation.id, 'Verifikasi bukti gagal diproses')
+            .catch(() => undefined);
+        }
+        throw error;
+      }
     });
   }
 

@@ -99,7 +99,7 @@ export function AdminReportsPage() {
                 key={months}
                 type="button"
                 onClick={() => chooseRange(months)}
-                className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium hover:border-amber-400"
+                className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-sm font-medium hover:border-[var(--color-accent)]"
               >
                 {months} bulan terakhir
               </button>
@@ -189,7 +189,7 @@ export function AdminReportsPage() {
             </label>
             <button
               type="submit"
-              className="mt-auto rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white dark:bg-amber-500 dark:text-slate-950"
+              className="mt-auto rounded-xl bg-[var(--color-content)] px-4 py-2 text-sm font-semibold text-[var(--color-surface)]"
             >
               Terapkan filter
             </button>
@@ -258,7 +258,7 @@ export function AdminReportsPage() {
                           <span className="block font-medium">{monthLabel(row.month)}</span>
                           <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
                             <span
-                              className="block h-full rounded-full bg-emerald-500"
+                              className="block h-full rounded-full bg-[var(--color-success)]"
                               style={{
                                 width: `${Math.round((row.revenueIdr / maxRevenue) * 100)}%`,
                               }}
@@ -315,7 +315,7 @@ export function AdminReportsPage() {
                         <td className="px-5 py-3 font-medium">
                           {formatNumber(row.requests)}
                           {row.failedRequests > 0 ? (
-                            <span className="block text-xs font-normal text-red-600">
+                            <span className="block text-xs font-normal text-[var(--color-danger-ink)]">
                               {formatNumber(row.failedRequests)} gagal
                             </span>
                           ) : null}

@@ -205,11 +205,7 @@ export function useStartScreeningMutation(jobId: string) {
   const { token } = useAuth();
   const queryClient = useQueryClient();
 
-  return useMutation<
-    ScreeningJobDetail,
-    Error,
-    { runId: string; candidateId?: string }
-  >({
+  return useMutation<ScreeningJobDetail, Error, { runId: string; candidateId?: string }>({
     mutationFn: async (input) => {
       const response = await apiRequest(`/api/screening/jobs/${jobId}/start`, {
         method: 'POST',

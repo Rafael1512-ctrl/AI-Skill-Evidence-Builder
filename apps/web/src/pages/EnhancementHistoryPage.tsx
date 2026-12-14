@@ -18,7 +18,7 @@ const STATUS_LABELS: Record<CvHistoryEnhancement['status'], string> = {
 function statusClass(status: CvHistoryEnhancement['status']): string {
   if (status === 'COMPLETED') return 'border-[var(--color-border-subtle)]';
   if (status === 'FAILED') return 'border-[var(--color-danger)]/60 text-[var(--color-danger)]';
-  return 'border-amber-400/60 text-amber-700';
+  return 'border-[var(--color-warning)]/60 text-[var(--color-warning-ink)]';
 }
 
 function templateName(templateKey: string): string {

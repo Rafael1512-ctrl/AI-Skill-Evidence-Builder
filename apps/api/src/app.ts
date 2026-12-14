@@ -13,7 +13,10 @@ import { apiRouter } from './routes/index.js';
 import { logger } from './utils/logger.js';
 
 /** CORS allowlist: the configured frontend plus any explicit extra origins. */
-function originHandler(origin: string | undefined, callback: (error: Error | null, allow?: boolean) => void): void {
+function originHandler(
+  origin: string | undefined,
+  callback: (error: Error | null, allow?: boolean) => void,
+): void {
   // Same-origin or server-to-server requests have no Origin header.
   if (!origin) {
     callback(null, true);

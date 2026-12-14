@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import {
@@ -10,6 +10,8 @@ import {
 } from '@aseb/shared';
 
 import { EnhancementResultView } from '../components/EnhancementResultView.js';
+import { FileDropzone } from '../components/FileDropzone.js';
+import { ProcessingBanner } from '../components/ProcessingBanner.js';
 import { ApiError } from '../lib/api.js';
 import { useAuth } from '../lib/auth.js';
 import { usePricingQuery } from '../lib/credits.js';
@@ -96,8 +98,8 @@ function EnhanceWorkspace({ profile }: { profile: UserProfile }) {
     setForm((current) => ({ ...current, [key]: value }));
   }
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const selected = event.target.files?.[0] ?? null;
+  function handleFilesSelected(selectedFiles: File[]) {
+    const selected = selectedFiles[0] ?? null;
     setLocalError(null);
 
     if (selected && !/\.pdf$/i.test(selected.name)) {
@@ -179,15 +181,15 @@ function EnhanceWorkspace({ profile }: { profile: UserProfile }) {
         onSubmit={handleSubmit}
         className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-5"
       >
-        <Field id={`${prefix}-file`} label={`Berkas CV (PDF, maksimal ${MAX_PDF_MB} MB)`}>
-          <input
-            id={`${prefix}-file`}
-            type="file"
-            accept="application/pdf,.pdf"
-            onChange={handleFileChange}
-            className="w-full cursor-pointer rounded-lg border border-[var(--color-border-subtle)] bg-transparent px-3 py-2 text-sm file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-[var(--color-surface-muted)] file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-[var(--color-content)] file:transition-colors hover:file:bg-[var(--color-border-subtle)]"
-          />
-        </Field>
+        <FileDropzone
+          id={`${prefix}-file`}
+          label={`Berkas CV (PDF, maksimal ${MAX_PDF_MB} MB)`}
+          accept="application/pdf,.pdf"
+          helperText="Seret dan lepas berkas PDF di sini, atau klik untuk memilih dari perangkat."
+          files={file ? [file] : []}
+          disabled={enhance.isPending || activeJob !== null}
+          onSelectFiles={handleFilesSelected}
+        />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id={`${prefix}-position`} label="Posisi target" hint="Opsional.">
@@ -325,9 +327,11 @@ function EnhanceWorkspace({ profile }: { profile: UserProfile }) {
       ) : null}
 
       {enhance.isPending ? (
-        <p className="text-sm text-[var(--color-content-muted)]">
-          Mengunggah dan menyiapkan peningkatan CV…
-        </p>
+        <ProcessingBanner
+          phase="uploading"
+          title="Mengunggah dan menyiapkan peningkatan CV…"
+          description="Berkas PDF sedang divalidasi sebelum masuk ke antrean peningkatan."
+        />
       ) : null}
 
       {detail.isPending && enhancementId ? (
@@ -335,11 +339,19 @@ function EnhanceWorkspace({ profile }: { profile: UserProfile }) {
       ) : null}
 
       {activeJob ? (
-        <p className="text-sm text-[var(--color-content-muted)]">
-          {activeJob.status === 'PENDING'
-            ? 'Peningkatan CV menunggu antrean. Halaman ini dapat di-refresh; proses tetap berjalan.'
-            : 'Peningkatan CV sedang berjalan di latar belakang. Halaman ini dapat di-refresh.'}
-        </p>
+        <ProcessingBanner
+          phase={activeJob.status === 'PENDING' ? 'queued' : 'processing'}
+          title={
+            activeJob.status === 'PENDING'
+              ? 'Dalam antrean proses'
+              : 'Peningkatan CV sedang diproses AI'
+          }
+          description={
+            activeJob.status === 'PENDING'
+              ? 'Peningkatan CV menunggu antrean. Halaman ini dapat di-refresh; proses tetap berjalan.'
+              : 'Peningkatan CV sedang berjalan di latar belakang. Halaman ini dapat di-refresh.'
+          }
+        />
       ) : null}
 
       {detail.data?.status === 'COMPLETED' ? (
@@ -355,12 +367,14 @@ function EnhanceWorkspace({ profile }: { profile: UserProfile }) {
         />
       ) : null}
 
-      <Link
-        to="/enhance/history"
-        className="w-fit rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-medium text-[var(--color-brand-contrast)]"
-      >
-        Lihat riwayat peningkatan
-      </Link>
+      <div className="border-t border-[var(--color-border-subtle)] pt-4">
+        <Link
+          to="/enhance/history"
+          className="inline-flex w-fit rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-4 py-2 text-sm font-medium transition-colors hover:bg-[var(--color-surface-muted)]"
+        >
+          Lihat riwayat peningkatan
+        </Link>
+      </div>
     </div>
   );
 }

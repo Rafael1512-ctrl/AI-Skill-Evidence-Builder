@@ -25,7 +25,10 @@ export async function listTransactions(req: Request, res: Response): Promise<voi
     pageSize: query.pageSize,
   });
 
-  res.json({ data: result, meta: { page: result.page, pageSize: result.pageSize, total: result.total } });
+  res.json({
+    data: result,
+    meta: { page: result.page, pageSize: result.pageSize, total: result.total },
+  });
 }
 
 /** POST /api/credits/estimate - preflight cost check before an expensive operation. */

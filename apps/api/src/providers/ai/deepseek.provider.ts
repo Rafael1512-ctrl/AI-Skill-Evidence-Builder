@@ -38,14 +38,20 @@ export interface DeepSeekProviderConfig {
   fallbackModels: string[];
   timeoutMs: number;
   maxRetries?: number;
+  retryBaseDelayMs?: number;
   markupMultiplier?: number;
   pricing?: ProviderPricingConfig;
+  /** Injectable OpenAI-compatible client for deterministic offline unit tests. */
+  client?: Pick<OpenAI, 'chat'>;
+  /** Injectable sleep function for deterministic offline unit tests. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const MAX_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 800;
+const MAX_RETRY_AFTER_MS = 15_000;
 
-function sleep(ms: number): Promise<void> {
+function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -59,6 +65,38 @@ function statusOf(error: unknown): number | undefined {
     if (typeof status === 'number') return status;
   }
   return undefined;
+}
+
+function retryAfterMsOf(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('headers' in error)) return undefined;
+  const headers = (error as { headers?: unknown }).headers;
+  let raw: string | null | undefined;
+  if (headers instanceof Headers) {
+    raw = headers.get('retry-after');
+  } else if (typeof headers === 'object' && headers !== null) {
+    const record = headers as Record<string, unknown>;
+    const candidate = record['retry-after'] ?? record['Retry-After'];
+    if (typeof candidate === 'string' || typeof candidate === 'number') {
+      raw = String(candidate);
+    }
+  }
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1_000, MAX_RETRY_AFTER_MS);
+  }
+  return undefined;
+}
+
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (
+    error instanceof Error &&
+    (error.name === 'AbortError' || error.name === 'APIUserAbortError')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isRetryable(error: unknown): boolean {
@@ -78,8 +116,9 @@ function isRetryable(error: unknown): boolean {
 export class DeepSeekProvider implements AIProvider {
   readonly name = 'deepseek';
 
-  private readonly client: OpenAI;
+  private readonly client: Pick<OpenAI, 'chat'>;
   private readonly config: DeepSeekProviderConfig;
+  private readonly sleepFn: (ms: number) => Promise<void>;
 
   constructor(config: DeepSeekProviderConfig) {
     if (!config.apiKey) {
@@ -94,12 +133,15 @@ export class DeepSeekProvider implements AIProvider {
     }
 
     this.config = config;
-    this.client = new OpenAI({
-      apiKey: config.apiKey,
-      baseURL: config.baseUrl,
-      timeout: config.timeoutMs,
-      maxRetries: 0, // retries are handled here so backoff, jitter and usage stay observable
-    });
+    this.sleepFn = config.sleep ?? defaultSleep;
+    this.client =
+      config.client ??
+      new OpenAI({
+        apiKey: config.apiKey,
+        baseURL: config.baseUrl,
+        timeout: config.timeoutMs,
+        maxRetries: 0, // retries are handled here so backoff, jitter and usage stay observable
+      });
   }
 
   get model(): string {
@@ -169,9 +211,20 @@ export class DeepSeekProvider implements AIProvider {
 
   private shouldTryFallback(error: unknown): boolean {
     if (error instanceof AppError) {
-      return error.code === 'AI_INVALID_RESPONSE' || error.code === 'AI_PROVIDER_ERROR';
+      return (
+        error.code === 'AI_INVALID_RESPONSE' ||
+        error.code === 'AI_PROVIDER_ERROR' ||
+        error.code === 'AI_RATE_LIMITED'
+      );
     }
     return false;
+  }
+
+  private retryDelayMs(attempt: number, error?: unknown): number {
+    const retryAfter = retryAfterMsOf(error);
+    if (retryAfter !== undefined) return retryAfter;
+    const base = this.config.retryBaseDelayMs ?? BASE_BACKOFF_MS;
+    return jitter(base * 2 ** (attempt - 1));
   }
 
   private async attemptModel<T>(
@@ -215,7 +268,7 @@ export class DeepSeekProvider implements AIProvider {
             })),
           });
           if (attempt < maxAttempts) {
-            await sleep(jitter(BASE_BACKOFF_MS * attempt));
+            await this.sleepFn(this.retryDelayMs(attempt));
             continue;
           }
           throw lastError;
@@ -230,12 +283,16 @@ export class DeepSeekProvider implements AIProvider {
           latencyMs: Date.now() - startedAt,
         };
       } catch (error) {
+        if (isAbortError(error, input.signal)) {
+          throw error;
+        }
+
         if (error instanceof AppError) {
           if (
             (error.code === 'AI_INVALID_RESPONSE' || error.code === 'AI_RATE_LIMITED') &&
             attempt < maxAttempts
           ) {
-            await sleep(jitter(BASE_BACKOFF_MS * attempt));
+            await this.sleepFn(this.retryDelayMs(attempt, error));
             continue;
           }
           throw error;
@@ -245,7 +302,7 @@ export class DeepSeekProvider implements AIProvider {
         if (status === 429) {
           lastError = AppError.aiRateLimited(error);
           if (attempt < maxAttempts) {
-            await sleep(jitter(BASE_BACKOFF_MS * attempt));
+            await this.sleepFn(this.retryDelayMs(attempt, error));
             continue;
           }
           throw lastError;
@@ -253,7 +310,7 @@ export class DeepSeekProvider implements AIProvider {
 
         if (isRetryable(error) && attempt < maxAttempts) {
           lastError = error;
-          await sleep(jitter(BASE_BACKOFF_MS * attempt));
+          await this.sleepFn(this.retryDelayMs(attempt, error));
           continue;
         }
 

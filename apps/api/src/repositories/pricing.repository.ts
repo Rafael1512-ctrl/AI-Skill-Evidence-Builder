@@ -10,7 +10,11 @@ export class PricingRepository {
     return getPrisma().featurePricing.findUnique({ where: { feature } });
   }
 
-  async upsert(feature: string, credits: number, updatedByUserId: string | null): Promise<FeaturePricing> {
+  async upsert(
+    feature: string,
+    credits: number,
+    updatedByUserId: string | null,
+  ): Promise<FeaturePricing> {
     return getPrisma().featurePricing.upsert({
       where: { feature },
       update: { credits, updatedByUserId },

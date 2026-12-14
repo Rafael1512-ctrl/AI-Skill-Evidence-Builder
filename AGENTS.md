@@ -116,7 +116,7 @@ routes/ -> controllers/ -> services/ -> repositories/ -> Prisma
   automatically.
 - **Read-only `.git`.** If `git add`/`git commit` fails with `index.lock` or a permission error, stop
   immediately: do not retry in a loop, do not delete the lock file, do not work around it with `git
-  config`. Hand the work over instead.
+config`. Hand the work over instead.
 - **At the end of every completed phase or task**, report:
   1. the exact files to stage, grouped by phase or task;
   2. a copy-paste `git add` command using explicit paths (not `git add -A` when the tree contains
@@ -132,7 +132,7 @@ routes/ -> controllers/ -> services/ -> repositories/ -> Prisma
   `playwright-report/`, `test-results/`, or temporary files. `git check-ignore` confirms; ask the owner
   to change `.env` rather than editing it.
 - **Push.** Never run `git push` without an explicit instruction from the owner. Never
-  `git push --force` unless the owner asks for it *and* the reason is understood - rewritten history
+  `git push --force` unless the owner asks for it _and_ the reason is understood - rewritten history
   must never surprise a collaborator.
 - **History is the owner's.** Do not rewrite, amend, rebase, squash or delete existing commits.
 
@@ -148,6 +148,6 @@ routes/ -> controllers/ -> services/ -> repositories/ -> Prisma
 ## Adding a new paid feature
 
 1. Add the feature key and default credit cost to `packages/shared/src/constants/credit-pricing.ts`.
-2. Reserve credits in the service *before* running the expensive work, settle or release after.
+2. Reserve credits in the service _before_ running the expensive work, settle or release after.
 3. Record usage in `AIUsageRecord` for provider-cost analysis (never surfaced to end users).
 4. Document the user-facing price in `docs/DATABASE.md` / `docs/API.md`.

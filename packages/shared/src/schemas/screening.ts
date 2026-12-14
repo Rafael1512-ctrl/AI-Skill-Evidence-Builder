@@ -505,10 +505,12 @@ export type ScreeningVerificationEstimateResponse = z.infer<
 
 export const verificationRunIdSchema = z.string().trim().min(1).max(100);
 
-export const screeningStartRequestSchema = z.object({
-  runId: verificationRunIdSchema.optional(),
-  candidateId: shortTextSchema.optional(),
-}).default({});
+export const screeningStartRequestSchema = z
+  .object({
+    runId: verificationRunIdSchema.optional(),
+    candidateId: shortTextSchema.optional(),
+  })
+  .default({});
 
 export type ScreeningStartRequest = z.infer<typeof screeningStartRequestSchema>;
 

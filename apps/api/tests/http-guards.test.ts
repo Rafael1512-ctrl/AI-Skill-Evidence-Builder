@@ -144,4 +144,40 @@ describe('guarded provider DNS check', () => {
       code: 'UPSTREAM_UNAVAILABLE',
     });
   });
+
+  it('pins the validated IP address across transport and re-validates every redirect hop', async () => {
+    const seenPins: Array<{ url: string; ip: string }> = [];
+    const provider = new GuardedHttpProvider({
+      timeoutMs: 500,
+      maxBytes: 1024,
+      resolveHost: async (host) => (host === 'first.example' ? ['93.184.216.34'] : ['1.1.1.1']),
+      transport: async (url, pinnedIp) => {
+        seenPins.push({ url: url.toString(), ip: pinnedIp });
+        if (url.hostname === 'first.example') {
+          return {
+            status: 302,
+            headers: { location: 'https://second.example/portfolio' },
+            text: '',
+            bytes: 0,
+            truncated: false,
+          };
+        }
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          text: '<html><body><h1>Portofolio Andi</h1></body></html>',
+          bytes: 48,
+          truncated: false,
+        };
+      },
+    });
+
+    const result = await provider.get({ url: 'https://first.example/' });
+    expect(result.finalUrl).toBe('https://second.example/portfolio');
+    expect(result.text).toContain('Portofolio Andi');
+    expect(seenPins).toEqual([
+      { url: 'https://first.example/', ip: '93.184.216.34' },
+      { url: 'https://second.example/portfolio', ip: '1.1.1.1' },
+    ]);
+  });
 });

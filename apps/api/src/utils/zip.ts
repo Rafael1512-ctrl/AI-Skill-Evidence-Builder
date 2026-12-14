@@ -59,8 +59,13 @@ function isPdfEntry(entryPath: string): boolean {
   return /\.pdf$/i.test(entryPath);
 }
 
-/** Reads one entry into memory, refusing to grow past the per-file ceiling. */
-function readEntry(zipfile: ZipFile, entry: Entry, maxBytes: number): Promise<Buffer> {
+/** Reads one entry into memory, refusing to grow past the per-file or ratio ceiling. */
+function readEntry(
+  zipfile: ZipFile,
+  entry: Entry,
+  maxBytes: number,
+  maxRatioBytes: number,
+): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     zipfile.openReadStream(entry, (error, stream) => {
       if (error || !stream) {
@@ -75,6 +80,16 @@ function readEntry(zipfile: ZipFile, entry: Entry, maxBytes: number): Promise<Bu
       stream.on('data', (chunk: Buffer) => {
         if (failed) return;
         size += chunk.length;
+        if (size > maxRatioBytes) {
+          failed = true;
+          stream.destroy();
+          reject(
+            AppError.unsupportedFile('Arsip ZIP ditolak karena rasio kompresinya tidak wajar.', {
+              entry: safeFileName(entry.fileName),
+            }),
+          );
+          return;
+        }
         if (size > maxBytes) {
           failed = true;
           stream.destroy();
@@ -222,7 +237,19 @@ export async function extractPdfEntriesFromZip(
         );
       }
 
-      const entryBuffer = await readEntry(zipfile, entry, limits.maxEntryBytes);
+      const entryBuffer = await readEntry(
+        zipfile,
+        entry,
+        limits.maxEntryBytes,
+        compressed * limits.maxCompressionRatio,
+      );
+      totalUncompressedBytes += Math.max(0, entryBuffer.byteLength - uncompressed);
+      if (totalUncompressedBytes > limits.maxUncompressedBytes) {
+        throw AppError.fileTooLarge(
+          'Total isi ZIP melebihi batas yang diizinkan setelah diekstrak.',
+          { maxUncompressedBytes: limits.maxUncompressedBytes },
+        );
+      }
       files.push({
         fileName,
         entryPath,

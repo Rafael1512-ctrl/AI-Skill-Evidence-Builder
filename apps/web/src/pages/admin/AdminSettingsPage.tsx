@@ -185,7 +185,11 @@ function ModerationQueue() {
           </label>
         </div>
         {feedback?.type === 'success' ? (
-          <p role="status" aria-live="polite" className="px-5 pt-4 text-sm text-emerald-800">
+          <p
+            role="status"
+            aria-live="polite"
+            className="px-5 pt-4 text-sm text-[var(--color-success-ink)]"
+          >
             {feedback.message}
           </p>
         ) : null}

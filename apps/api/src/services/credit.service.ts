@@ -6,6 +6,7 @@ import {
   type FeatureKey,
 } from '@aseb/shared';
 
+import { env } from '../config/env.js';
 import type {
   CreditReservation,
   CreditTransaction as PrismaCreditTransaction,
@@ -118,19 +119,15 @@ export class CreditService {
       input.credits ?? (await this.pricing.resolveTotal(input.feature, input.quantity ?? 1));
 
     if (credits <= 0) {
-      // Free features still get a reservation row so the flow stays uniform.
-      const prisma = (await import('../db/prisma.js')).getPrisma();
-      return prisma.creditReservation.create({
-        data: {
-          walletId: wallet.id,
-          userId: input.userId,
-          feature: input.feature,
-          reservedCredits: 0,
-          state: 'ACTIVE',
-          referenceType: input.referenceType ?? null,
-          referenceId: input.referenceId ?? null,
-          idempotencyKey: input.idempotencyKey ?? null,
-        },
+      // Free features still get a reservation row so the flow and idempotency stay uniform.
+      return this.repository.createReservation({
+        userId: input.userId,
+        walletId: wallet.id,
+        feature: input.feature,
+        credits: 0,
+        referenceType: input.referenceType ?? null,
+        referenceId: input.referenceId ?? null,
+        idempotencyKey: input.idempotencyKey ?? null,
       });
     }
 
@@ -322,11 +319,11 @@ export class CreditService {
   }
 
   minTopUpIdr(): number {
-    return CREDIT_ECONOMY.MIN_TOPUP_IDR;
+    return env.MIN_TOPUP_IDR ?? CREDIT_ECONOMY.MIN_TOPUP_IDR;
   }
 
   creditsToIdr(credits: number): number {
-    return credits * CREDIT_ECONOMY.CREDIT_IDR_VALUE;
+    return credits * (env.CREDIT_IDR_VALUE ?? CREDIT_ECONOMY.CREDIT_IDR_VALUE);
   }
 }
 

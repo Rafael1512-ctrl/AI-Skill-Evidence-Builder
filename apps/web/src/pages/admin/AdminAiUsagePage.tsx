@@ -99,8 +99,8 @@ export function AdminAiUsagePage() {
                       <span
                         className={`rounded-full px-2 py-1 text-xs font-medium ${
                           row.success
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-red-500/10 text-red-700 dark:text-red-300'
+                            ? 'bg-[var(--color-success-soft)] text-[var(--color-success-ink)]'
+                            : 'bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)]'
                         }`}
                       >
                         {row.success ? 'SUCCESS' : 'FAILED'}

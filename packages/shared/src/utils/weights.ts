@@ -61,7 +61,9 @@ export function validateCategoryWeights(
  */
 export function normaliseWeights<T extends { weight: number }>(items: readonly T[]): number[] {
   if (items.length === 0) return [];
-  const sanitised = items.map((item) => (Number.isFinite(item.weight) && item.weight > 0 ? item.weight : 1));
+  const sanitised = items.map((item) =>
+    Number.isFinite(item.weight) && item.weight > 0 ? item.weight : 1,
+  );
   const total = sanitised.reduce((sum, value) => sum + value, 0);
   if (total <= 0) {
     return items.map(() => 1 / items.length);

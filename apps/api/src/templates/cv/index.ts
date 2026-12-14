@@ -71,11 +71,7 @@ export function cvDocumentToPlainText(document: CvEnhancementDocument): string {
     }
   }
 
-  const skills = [
-    ...document.skills.technical,
-    ...document.skills.tools,
-    ...document.skills.soft,
-  ];
+  const skills = [...document.skills.technical, ...document.skills.tools, ...document.skills.soft];
   if (skills.length > 0) lines.push('', 'KEAHLIAN', skills.join(', '));
 
   if (document.education.length > 0) {

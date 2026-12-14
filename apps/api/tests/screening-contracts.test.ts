@@ -147,7 +147,6 @@ describe('screening job contract', () => {
       createScreeningJobSchema.safeParse(validJob({ description: 'terlalu pendek' })).success,
     ).toBe(false);
   });
-
 });
 
 describe('batch upload contract', () => {

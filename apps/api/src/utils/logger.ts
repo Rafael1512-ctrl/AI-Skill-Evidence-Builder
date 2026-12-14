@@ -12,6 +12,7 @@ const redactPaths = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-webhook-signature"]',
+  'req.headers["x-goog-api-key"]',
   'req.body.password',
   'req.body.token',
   'req.body.accessToken',

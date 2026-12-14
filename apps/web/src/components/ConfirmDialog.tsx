@@ -75,7 +75,7 @@ export function ConfirmDialog({
           <button
             ref={confirmRef}
             type="button"
-            className="rounded-lg bg-[var(--color-brand)] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
+            className="rounded-lg bg-[var(--color-brand)] px-3 py-1.5 text-sm font-medium text-[var(--color-brand-contrast)] transition-colors hover:bg-[var(--color-brand-strong)] disabled:opacity-60"
             disabled={busy || confirmDisabled}
             onClick={onConfirm}
           >

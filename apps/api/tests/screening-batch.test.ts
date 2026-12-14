@@ -263,9 +263,7 @@ describe('screening batch upload API', () => {
 
     const rows = await ctx.prisma.screeningCandidate.findMany({ where: { jobId } });
     expect(enqueued).toHaveLength(1);
-    expect([...(enqueued[0]?.candidateIds ?? [])].sort()).toEqual(
-      rows.map((row) => row.id).sort(),
-    );
+    expect([...(enqueued[0]?.candidateIds ?? [])].sort()).toEqual(rows.map((row) => row.id).sort());
     expect(enqueued[0]).toMatchObject({
       runId: expect.any(String),
       reservationId: expect.any(String),

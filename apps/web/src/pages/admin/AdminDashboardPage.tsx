@@ -67,7 +67,7 @@ export function AdminDashboardPage() {
         actions={
           <Link
             to="/admin/reports"
-            className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm dark:bg-amber-500 dark:text-slate-950"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-content)] px-4 py-2.5 text-sm font-semibold text-[var(--color-surface)] shadow-sm"
           >
             Buka laporan
             <ArrowRight aria-hidden className="h-4 w-4" />
@@ -130,9 +130,9 @@ export function AdminDashboardPage() {
                     <Link
                       key={item.to}
                       to={item.to}
-                      className="group rounded-xl border border-[var(--color-border-subtle)] p-4 transition hover:border-amber-400 hover:bg-amber-500/[0.03]"
+                      className="group rounded-xl border border-[var(--color-border-subtle)] p-4 transition hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]/40"
                     >
-                      <span className="grid h-9 w-9 place-items-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                      <span className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]">
                         <Icon aria-hidden className="h-4 w-4" />
                       </span>
                       <span className="mt-3 block text-sm font-semibold">{item.title}</span>
@@ -217,7 +217,7 @@ export function AdminDashboardPage() {
               actions={
                 <Link
                   to="/admin/screening"
-                  className="text-sm font-medium text-amber-700 dark:text-amber-300"
+                  className="text-sm font-medium text-[var(--color-accent-ink)]"
                 >
                   Lihat semua
                 </Link>
@@ -236,7 +236,7 @@ export function AdminDashboardPage() {
                   <li key={item.id} className="px-5 py-3 text-sm">
                     <span className="font-medium">{item.candidateName}</span>
                     <span className="text-[var(--color-content-muted)]"> · {item.jobTitle}</span>
-                    <p className="mt-1 text-xs text-red-600">
+                    <p className="mt-1 text-xs text-[var(--color-danger-ink)]">
                       {item.failureReason ?? `${item.attempts} percobaan`}
                     </p>
                   </li>
@@ -250,7 +250,7 @@ export function AdminDashboardPage() {
               actions={
                 <Link
                   to="/admin/screening"
-                  className="text-sm font-medium text-amber-700 dark:text-amber-300"
+                  className="text-sm font-medium text-[var(--color-accent-ink)]"
                 >
                   Lihat semua
                 </Link>

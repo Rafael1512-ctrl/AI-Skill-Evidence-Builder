@@ -14,7 +14,7 @@ import { defineConfig, devices } from '@playwright/test';
  * developer's Supabase project whenever `DATABASE_URL` was not exported, and it also leaked
  * `VITE_SUPABASE_*` into the browser build (PROJECT_CONTEXT 8.55 and 8.60).
  */
-const DISPOSABLE_E2E_DATABASE_URL = 'postgresql://aseb:aseb@localhost:5432/aseb?schema=public';
+const DISPOSABLE_E2E_DATABASE_URL = 'postgresql://aseb:aseb@127.0.0.1:5432/aseb?schema=public';
 
 /**
  * Hosts the suite may write to without an explicit opt-in: loopback, the Compose service name and
@@ -116,7 +116,11 @@ export default defineConfig({
    */
   webServer: [
     {
-      command: 'npm run dev:api',
+      // Run both the API and the BullMQ worker under the same E2E environment so local runs with
+      // Redis exercise the real Redis/BullMQ queue path. In CI (where `REDIS_URL` is unset),
+      // `dev:worker` exits cleanly and `dev:api` processes jobs in-process.
+      command:
+        'npx concurrently -n api,worker -c blue,yellow "npm run dev:api" "npm run dev:worker"',
       cwd: '../..',
       port: 4000,
       reuseExistingServer: false,
@@ -133,6 +137,7 @@ export default defineConfig({
         PAYMENT_PROVIDER: 'mock',
         PDF_RENDERER: 'mock',
         OUTBOUND_HTTP_PROVIDER: 'mock',
+        ...(process.env.E2E_REDIS_URL ? { REDIS_URL: process.env.E2E_REDIS_URL } : {}),
         DATABASE_URL: e2eDatabaseUrl,
         DIRECT_URL: e2eDirectUrl,
       },

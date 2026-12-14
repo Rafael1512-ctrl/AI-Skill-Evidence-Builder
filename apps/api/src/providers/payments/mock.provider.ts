@@ -38,12 +38,9 @@ export function mockWebhookSigningString(input: {
   amountIdr: number;
   status: string;
 }): string {
-  return [
-    input.orderId,
-    input.providerTransactionId,
-    String(input.amountIdr),
-    input.status,
-  ].join('|');
+  return [input.orderId, input.providerTransactionId, String(input.amountIdr), input.status].join(
+    '|',
+  );
 }
 
 export function signMockWebhook(

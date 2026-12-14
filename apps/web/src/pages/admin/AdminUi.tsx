@@ -15,7 +15,7 @@ export function AdminPageHeader({
   return (
     <header className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
       <div className="max-w-3xl">
-        <p className="text-xs font-semibold tracking-[0.18em] text-amber-700 uppercase dark:text-amber-300">
+        <p className="text-xs font-semibold tracking-[0.18em] text-[var(--color-accent-ink)] uppercase">
           {eyebrow}
         </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">{title}</h1>
@@ -40,10 +40,10 @@ export function AdminMetric({
   tone?: 'amber' | 'blue' | 'emerald' | 'violet';
 }) {
   const toneClass = {
-    amber: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    amber: 'bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]',
     blue: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
-    emerald: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-    violet: 'bg-violet-500/10 text-violet-700 dark:text-violet-300',
+    emerald: 'bg-[var(--color-success-soft)] text-[var(--color-success-ink)]',
+    violet: 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]',
   }[tone];
 
   return (
@@ -99,7 +99,7 @@ export function AdminError({ error }: { error: unknown }) {
   return (
     <p
       role="alert"
-      className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"
+      className="rounded-xl bg-[var(--color-danger-soft)] px-4 py-3 text-sm text-[var(--color-danger-ink)]"
     >
       {error instanceof Error ? error.message : 'Data admin tidak dapat dimuat.'}
     </p>

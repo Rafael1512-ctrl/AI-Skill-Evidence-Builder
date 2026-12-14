@@ -256,14 +256,13 @@ The default test suite never makes a real network call.
 
 ## Continuous integration
 
-`.gitlab-ci.yml` runs the same gates a contributor runs, plus the image build:
+`.github/workflows/ci.yml` runs the same gates a contributor runs on GitHub Actions:
 
-| Stage   | Job                 | What it does                                                                 |
-| ------- | ------------------- | ---------------------------------------------------------------------------- |
-| quality | `lint`, `typecheck` | ESLint and `tsc --noEmit` in every workspace                                 |
-| test    | `test`, `build`     | Vitest (unit + PGlite integration) and the production builds                 |
-| e2e     | `e2e`               | Playwright against the real API, a throwaway Postgres and the mock providers |
-| images  | `images`            | `docker build` for the API and web images; pushes only from a git tag        |
+| Job              | What it does                                                                 |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `quality`        | ESLint, Prettier check, `tsc --noEmit` in every workspace, `verify:docs`     |
+| `test-and-build` | Vitest (unit + PGlite integration) and the production builds                 |
+| `e2e`            | Playwright against the real API, a throwaway Postgres and the mock providers |
 
 `npm ci` runs with scripts enabled because `@prisma/engines` needs its postinstall, while Chromium
 and husky are disabled explicitly (`PUPPETEER_SKIP_DOWNLOAD`, `HUSKY=0`). The cache is keyed on

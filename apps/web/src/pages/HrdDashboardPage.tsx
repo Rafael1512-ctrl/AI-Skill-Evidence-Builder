@@ -44,7 +44,7 @@ function Metric({
           </p>
           <p className="mt-3 text-2xl font-semibold tracking-tight">{value}</p>
         </div>
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-success-soft)] text-[var(--color-success-ink)]">
           <Icon aria-hidden className="h-5 w-5" />
         </span>
       </div>
@@ -63,12 +63,15 @@ export function HrdDashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="relative overflow-hidden rounded-[1.5rem] border border-emerald-500/20 bg-[var(--color-surface-raised)] p-6 shadow-sm sm:p-8">
-        <div className="absolute -top-24 -right-16 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl" />
+      <section className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] p-6 shadow-sm sm:p-8">
+        <div
+          aria-hidden
+          className="dossier-grid pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_left,black,transparent)]"
+        />
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold tracking-[0.18em] text-emerald-700 uppercase dark:text-emerald-300">
-              Recruitment workspace
+            <p className="font-mono-tabular text-[11px] font-semibold tracking-[0.18em] text-[var(--color-success-ink)] uppercase">
+              Workspace HRD
             </p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
               Halo, {profile?.fullName?.split(' ')[0] ?? 'Recruiter'}.
@@ -80,7 +83,7 @@ export function HrdDashboardPage() {
           </div>
           <Link
             to="/screening"
-            className="inline-flex w-fit items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20"
+            className="inline-flex w-fit items-center gap-2 rounded-xl bg-[var(--color-brand)] px-4 py-2.5 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition-colors hover:bg-[var(--color-brand-strong)]"
           >
             <Plus aria-hidden className="h-4 w-4" />
             Buat sesi screening
@@ -127,10 +130,7 @@ export function HrdDashboardPage() {
                 Buka sesi untuk upload CV, melihat hasil, atau mengunduh laporan.
               </p>
             </div>
-            <Link
-              to="/screening"
-              className="text-sm font-medium text-emerald-700 dark:text-emerald-300"
-            >
+            <Link to="/screening" className="text-sm font-medium text-[var(--color-success-ink)]">
               Kelola semua
             </Link>
           </div>
@@ -145,7 +145,7 @@ export function HrdDashboardPage() {
           ) : null}
           {jobs.data && items.length === 0 ? (
             <div className="px-5 py-12 text-center">
-              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[var(--color-success-soft)] text-[var(--color-success-ink)]">
                 <Files aria-hidden className="h-5 w-5" />
               </span>
               <h3 className="mt-3 font-semibold">Belum ada sesi screening</h3>
@@ -154,7 +154,7 @@ export function HrdDashboardPage() {
               </p>
               <Link
                 to="/screening"
-                className="mt-4 inline-flex rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"
+                className="mt-4 inline-flex rounded-xl bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] hover:bg-[var(--color-brand-strong)]"
               >
                 Mulai screening
               </Link>
@@ -192,7 +192,7 @@ export function HrdDashboardPage() {
                         <Link
                           to={`/screening/${job.id}`}
                           aria-label={`Detail ${job.title}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:border-emerald-400"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:border-[var(--color-brand)]"
                         >
                           Detail <ArrowRight aria-hidden className="h-3.5 w-3.5" />
                         </Link>
@@ -218,7 +218,7 @@ export function HrdDashboardPage() {
               ['04', 'Ekspor laporan', 'Bagikan hasil CSV atau PDF yang dapat diaudit.'],
             ].map(([step, title, detail]) => (
               <li key={step} className="flex gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-500/10 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--color-success-soft)] text-xs font-bold text-[var(--color-success-ink)]">
                   {step}
                 </span>
                 <span>
@@ -232,7 +232,7 @@ export function HrdDashboardPage() {
           </ol>
           <Link
             to="/screening"
-            className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300"
+            className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-success-ink)]"
           >
             Buka manajemen screening
             <ArrowRight aria-hidden className="h-4 w-4" />

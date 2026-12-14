@@ -17,5 +17,10 @@ creditRouter.get('/pricing', listPricing);
 creditRouter.get('/packages', listPackages);
 
 creditRouter.get('/wallet', requireAuth(), getWallet);
-creditRouter.get('/transactions', requireAuth(), validate({ query: paginationQuerySchema }), listTransactions);
+creditRouter.get(
+  '/transactions',
+  requireAuth(),
+  validate({ query: paginationQuerySchema }),
+  listTransactions,
+);
 creditRouter.post('/estimate', requireAuth(), validate({ body: estimateCostSchema }), estimateCost);

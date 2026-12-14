@@ -52,7 +52,7 @@ test.describe('screening batch', () => {
     // label is derived from the uploaded file name (`andi.pdf`), hence lowercase.
     await expect(page.getByText('#1 andi')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('100/100')).toBeVisible();
-    await expect(page.getByText('Sesuai')).toBeVisible();
+    await expect(page.getByText('Sesuai', { exact: true })).toBeVisible();
 
     await page.getByText(/Lihat bukti per kriteria/).click();
     await expect(page.getByText(/lima tahun/)).toBeVisible();
@@ -90,7 +90,7 @@ test.describe('screening batch', () => {
     // candidate scores 0 and stays in the results with the reason, never hidden.
     await expect(page.getByText('#1 andi')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('0/100')).toBeVisible();
-    await expect(page.getByText('Kurang sesuai')).toBeVisible();
+    await expect(page.getByText('Kurang sesuai', { exact: true })).toBeVisible();
 
     await page.getByText(/Lihat bukti per kriteria/).click();
     await expect(page.getByText('Bukti tidak ditemukan')).toBeVisible();

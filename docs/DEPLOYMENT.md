@@ -8,7 +8,8 @@
 
 The application is ready to be deployed; the deployment itself is deliberately not automated:
 
-- No CI job deploys. `images` builds containers and pushes them **only from a git tag**.
+- No CI job deploys. `.github/workflows/ci.yml` runs quality, unit/PGlite integration, build and
+  Playwright E2E gates without deploying anywhere.
 - Production refuses to start with development settings: `AUTH_DEV_MODE=true` outside development,
   a missing `DEEPSEEK_API_KEY` when `AI_PROVIDER=deepseek`, or `PAYMENT_PROVIDER=midtrans` without a
   server key all fail validation at boot (`apps/api/src/config/env.ts`).
@@ -16,15 +17,15 @@ The application is ready to be deployed; the deployment itself is deliberately n
 
 ## 1. Prerequisites
 
-| Thing                       | Why                                                                       |
-| --------------------------- | ------------------------------------------------------------------------- |
-| Postgres (Supabase is fine) | The database, with the migrations applied                                 |
-| Redis                       | Shared rate limits and the out-of-process queue (`REDIS_URL`)             |
-| A host for the API + worker | Any container host; both run from the same image                          |
-| A host for the web build    | Static hosting, or the nginx image from `apps/web/Dockerfile`             |
-| DeepSeek API key            | `AI_PROVIDER=deepseek` (`mock` keeps everything offline)                  |
-| Midtrans keys (sandbox)     | Only when you are ready to accept real top-ups                            |
-| Supabase project            | Real auth (email/password + Google); optional while `AUTH_DEV_MODE` is on |
+| Thing                                 | Why                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| Postgres (Supabase is fine)           | The database, with the migrations applied                                      |
+| Redis                                 | Shared rate limits and the out-of-process queue (`REDIS_URL`)                  |
+| A host for the API + worker           | Any container host; both run from the same image                               |
+| A host for the web build              | Static hosting, or the nginx image from `apps/web/Dockerfile`                  |
+| DeepSeek API key (`DEEPSEEK_API_KEY`) | `AI_PROVIDER=deepseek` with `DEEPSEEK_MODEL` (`mock` keeps everything offline) |
+| Midtrans keys (sandbox)               | Only when you are ready to accept real top-ups                                 |
+| Supabase project                      | Real auth (email/password + Google); optional while `AUTH_DEV_MODE` is on      |
 
 ## 2. Database
 
@@ -85,19 +86,19 @@ Non-negotiables for this option:
 
 `.env.example` documents every key. The ones that decide whether a deployment is safe:
 
-| Variable                      | Development        | Production                                       |
-| ----------------------------- | ------------------ | ------------------------------------------------ |
-| `NODE_ENV`                    | `development`      | `production` (validation becomes strict)         |
-| `AUTH_DEV_MODE`               | `true`             | **`false`** (the API refuses `true` here)        |
-| `DATABASE_URL` / `DIRECT_URL` | local or Supabase  | pooler with `no-verify` / session pooler         |
-| `REDIS_URL`                   | unset (in-process) | set (shared limits + out-of-process worker)      |
-| `AI_PROVIDER`                 | `mock`             | `deepseek` + `DEEPSEEK_API_KEY`/`DEEPSEEK_MODEL` |
-| `PAYMENT_PROVIDER`            | `mock`             | `midtrans` + `MIDTRANS_SERVER_KEY`               |
-| `OUTBOUND_HTTP_PROVIDER`      | `mock`             | `guarded` to enable link verification            |
-| `PDF_RENDERER`                | `mock`             | `puppeteer` (`/usr/bin/chromium` is included)    |
-| `ADMIN_EMAILS`                | your address       | your address (first admin bootstrap)             |
-| `CORS_EXTRA_ORIGINS`          | empty              | the real web origin(s) only                      |
-| `MAX_*`                       | defaults           | review against expected traffic                  |
+| Variable                      | Development        | Production                                         |
+| ----------------------------- | ------------------ | -------------------------------------------------- |
+| `NODE_ENV`                    | `development`      | `production` (validation becomes strict)           |
+| `AUTH_DEV_MODE`               | `true`             | **`false`** (the API refuses `true` here)          |
+| `DATABASE_URL` / `DIRECT_URL` | local or Supabase  | pooler with `no-verify` / session pooler           |
+| `REDIS_URL`                   | unset (in-process) | set (shared limits + out-of-process worker)        |
+| `AI_PROVIDER`                 | `mock`             | `deepseek` + `DEEPSEEK_API_KEY` + `DEEPSEEK_MODEL` |
+| `PAYMENT_PROVIDER`            | `mock`             | `midtrans` + `MIDTRANS_SERVER_KEY`                 |
+| `OUTBOUND_HTTP_PROVIDER`      | `mock`             | `guarded` to enable link verification              |
+| `PDF_RENDERER`                | `mock`             | `puppeteer` (`/usr/bin/chromium` is included)      |
+| `ADMIN_EMAILS`                | your address       | your address (first admin bootstrap)               |
+| `CORS_EXTRA_ORIGINS`          | empty              | the real web origin(s) only                        |
+| `MAX_*`                       | defaults           | review against expected traffic                    |
 
 Secrets come from the platform's secret store. `.env` and `.env.*` are git-ignored, `.env.example`
 holds placeholders only, and `docs/SECURITY.md` section 2 lists what must never be logged.

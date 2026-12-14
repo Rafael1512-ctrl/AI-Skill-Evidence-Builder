@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../lib/auth.js';
+import { BrandMark } from './PublicHeader.js';
 import { ThemeToggle } from './ThemeToggle.js';
 
 interface AdminNavItem {
@@ -74,7 +75,7 @@ const ADMIN_NAV: AdminNavItem[] = [
 
 function navigationClass(isActive: boolean): string {
   return isActive
-    ? 'border-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+    ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]'
     : 'border-transparent text-[var(--color-content-muted)] hover:border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-content)]';
 }
 
@@ -90,7 +91,7 @@ function AdminNavigation({ onNavigate }: { onNavigate?: () => void }) {
             end={item.end}
             onClick={onNavigate}
             className={({ isActive }) =>
-              `flex items-start gap-3 rounded-xl border px-3 py-2.5 transition ${navigationClass(isActive)}`
+              `flex items-start gap-2.5 rounded-xl border px-3 py-1.5 transition ${navigationClass(isActive)}`
             }
           >
             <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
@@ -120,7 +121,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   if (status !== 'signed-in' || profile?.role !== 'ADMIN') {
     return (
       <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-6 text-center">
-        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]">
           <Settings2 aria-hidden className="h-5 w-5" />
         </span>
         <h1 className="text-2xl font-semibold">Konsol admin</h1>
@@ -143,31 +144,25 @@ export function AdminShell({ children }: { children: ReactNode }) {
       .toUpperCase() || 'AD';
 
   const sidebar = (
-    <div className="flex h-full min-w-0 flex-col gap-6">
-      <Link
-        to="/admin"
-        className="flex min-w-0 items-center gap-3"
-        onClick={() => setMobileOpen(false)}
-      >
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-500 text-sm font-bold text-slate-950">
-          AS
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold tracking-tight">AI Skill Evidence</span>
-          <span className="block text-xs text-[var(--color-content-muted)]">Admin console</span>
-        </span>
+    <div className="flex h-full w-full min-w-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pr-0.5">
+      <Link to="/" className="shrink-0 min-w-0" onClick={() => setMobileOpen(false)}>
+        <BrandMark subtitle="Admin console" />
       </Link>
 
-      <div className="min-w-0 rounded-2xl bg-amber-500/10 p-4 text-amber-900 dark:text-amber-200">
-        <p className="text-xs font-semibold tracking-wide uppercase">Operasional platform</p>
-        <p className="mt-1 text-sm leading-5 break-words">
+      <div className="shrink-0 min-w-0 rounded-xl bg-[var(--color-accent-soft)] px-3.5 py-2.5 text-[var(--color-accent-ink)]">
+        <p className="font-mono-tabular text-[11px] font-semibold tracking-wide uppercase">
+          Operasional platform
+        </p>
+        <p className="mt-0.5 text-xs leading-4 break-words">
           Pantau ekonomi kredit, biaya AI, akses akun, dan kualitas pemrosesan.
         </p>
       </div>
 
-      <AdminNavigation onNavigate={() => setMobileOpen(false)} />
+      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <AdminNavigation onNavigate={() => setMobileOpen(false)} />
+      </div>
 
-      <div className="mt-auto flex min-w-0 flex-col gap-3">
+      <div className="mt-auto flex shrink-0 min-w-0 flex-col gap-2 border-t border-[var(--color-border-subtle)] pt-3">
         <NavLink
           to="/profile"
           onClick={() => setMobileOpen(false)}
@@ -180,7 +175,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </NavLink>
         <Link
           to="/dashboard/job-seeker"
-          className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 text-sm transition hover:border-amber-400"
+          className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2.5 text-sm transition hover:border-[var(--color-accent)]"
         >
           <span className="min-w-0">
             <span className="block font-medium">Buka workspace</span>
@@ -195,7 +190,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </Link>
         <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--color-border-subtle)] p-3">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-500/15 text-xs font-semibold text-amber-800 dark:text-amber-200">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent-ink)]">
               {initials}
             </span>
             <span className="min-w-0">
@@ -268,7 +263,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
+            <span className="rounded-full border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--color-accent-ink)]">
               ADMIN
             </span>
           </div>

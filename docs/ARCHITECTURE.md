@@ -171,31 +171,29 @@ redis redis:7-alpine      (volume: redis-data)
   `PDF_RENDERER=mock`, in-process queue); the default suite makes no network call.
 - Playwright specs live in `apps/web/e2e` and are not part of the default suite.
 
-## Continuous integration (Phase 22)
+## Continuous integration
 
-`.gitlab-ci.yml` mirrors those gates on a `node:22-bookworm` runner:
+`.github/workflows/ci.yml` mirrors those gates on an Ubuntu Node 22 GitHub Actions runner:
 
 ```
-quality  lint, typecheck
-test     vitest (unit + PGlite integration), production builds
-e2e      Playwright against the real API + a throwaway Postgres + mock providers
-images   docker build (push only from a tag)
+quality        lint, format:check, typecheck, verify:docs
+test-and-build vitest (unit + PGlite integration), production builds
+e2e            Playwright against the real API + a throwaway Postgres + mock providers
 ```
 
-- **PGlite needs no service**, only permission to bind a local socket, which a normal runner has.
-  That is the whole reason a restricted sandbox cannot run these suites (§8.4) while CI can.
+- **PGlite needs no service**, only permission to bind a local socket, which a standard runner has.
 - The E2E job is the only one with a service: the API actually starts, so it needs a real
   Postgres, and `prisma migrate deploy` runs before it. Playwright's `webServer` starts both
   servers, so the job has no hidden prerequisite.
-- Images are built on every pipeline and published only from a git tag; **no job deploys**.
+- **No job deploys**: production deployment remains an explicit human decision.
 
 ## Known gaps
 
 - No storage provider yet: exported CVs and screening reports return their bytes inline, and
-  only metadata plus a content hash is stored.
-- Rate limiting is in-memory (per instance); Redis-backed limiting is needed before
-  horizontal scaling.
-- Docker (21) and GitLab CI (22) do not exist yet; `docs/SECURITY.md` (19) is still owed.
+  only metadata plus a content hash is stored (`SUPABASE_STORAGE_ENABLED=false`).
+- Bulk link verification runs inside the API process and keeps cancellation state in process memory
+  (whereas screening candidate scoring cancellation is persisted in PostgreSQL across API and
+  BullMQ worker containers).
 - Verification statuses report what the system could corroborate (`SUPPORTED` / `UNVERIFIED` /
   `NOT_CHECKED`); cross-checking a specific CV claim against a page (`CONFLICTING_INFORMATION`) is
   not implemented yet.

@@ -96,7 +96,9 @@ describe('credit ledger', () => {
   it('refuses a reservation the user cannot afford', async () => {
     await topUp(4);
 
-    await expect(creditService.reserve({ userId, feature: 'CV_ENHANCEMENT' })).rejects.toMatchObject({
+    await expect(
+      creditService.reserve({ userId, feature: 'CV_ENHANCEMENT' }),
+    ).rejects.toMatchObject({
       code: 'INSUFFICIENT_CREDITS',
     });
 
@@ -107,7 +109,11 @@ describe('credit ledger', () => {
 
   it('charges the exact amount on settlement and releases the remainder', async () => {
     await topUp(20);
-    const reservation = await creditService.reserve({ userId, feature: 'HRD_SCREEN_PER_CV', quantity: 10 });
+    const reservation = await creditService.reserve({
+      userId,
+      feature: 'HRD_SCREEN_PER_CV',
+      quantity: 10,
+    });
 
     expect(reservation.reservedCredits).toBe(10);
 
@@ -148,8 +154,16 @@ describe('credit ledger', () => {
     await topUp(20);
     const reservation = await creditService.reserve({ userId, feature: 'CV_ENHANCEMENT' });
 
-    const first = await creditService.settle({ reservationId: reservation.id, quantity: 1, description: 'Settle' });
-    const second = await creditService.settle({ reservationId: reservation.id, quantity: 1, description: 'Settle' });
+    const first = await creditService.settle({
+      reservationId: reservation.id,
+      quantity: 1,
+      description: 'Settle',
+    });
+    const second = await creditService.settle({
+      reservationId: reservation.id,
+      quantity: 1,
+      description: 'Settle',
+    });
 
     expect(first.alreadySettled).toBe(false);
     expect(second.alreadySettled).toBe(true);
@@ -198,7 +212,9 @@ describe('credit ledger', () => {
 
   it('never lets a refund or adjustment drive the wallet negative', async () => {
     await topUp(5);
-    const admin = await ctx.prisma.user.create({ data: { email: `admin-${Date.now()}@example.com` } });
+    const admin = await ctx.prisma.user.create({
+      data: { email: `admin-${Date.now()}@example.com` },
+    });
 
     await expect(
       creditService.adjust({ userId, amount: -50, reason: 'Correction', adminUserId: admin.id }),
@@ -235,8 +251,16 @@ describe('credit ledger', () => {
 
   it('keeps balanceAfter consistent across a sequence of operations', async () => {
     await topUp(20);
-    const reservation = await creditService.reserve({ userId, feature: 'HRD_SCREEN_PER_CV', quantity: 4 });
-    await creditService.settle({ reservationId: reservation.id, quantity: 4, description: 'Screening 4 CV' });
+    const reservation = await creditService.reserve({
+      userId,
+      feature: 'HRD_SCREEN_PER_CV',
+      quantity: 4,
+    });
+    await creditService.settle({
+      reservationId: reservation.id,
+      quantity: 4,
+      description: 'Screening 4 CV',
+    });
     await creditService.refund({ userId, credits: 1, description: 'Refund 1 CV gagal' });
 
     const transactions = await creditService.listTransactions({ userId, page: 1, pageSize: 20 });
@@ -261,7 +285,9 @@ describe('credit ledger', () => {
 
   it('uses admin-configured pricing overrides', async () => {
     await topUp(20);
-    const admin = await ctx.prisma.user.create({ data: { email: `admin2-${Date.now()}@example.com` } });
+    const admin = await ctx.prisma.user.create({
+      data: { email: `admin2-${Date.now()}@example.com` },
+    });
 
     const updated = await pricingService.update('CV_ENHANCEMENT', 8, admin.id);
     expect(updated).toMatchObject({ feature: 'CV_ENHANCEMENT', credits: 8, isOverride: true });
@@ -274,7 +300,9 @@ describe('credit ledger', () => {
   });
 
   it('surfaces insufficient credits as a typed application error', async () => {
-    await expect(creditService.assertAffordable(userId, 'CV_ENHANCEMENT')).rejects.toBeInstanceOf(AppError);
+    await expect(creditService.assertAffordable(userId, 'CV_ENHANCEMENT')).rejects.toBeInstanceOf(
+      AppError,
+    );
     await expect(creditService.assertAffordable(userId, 'CV_ENHANCEMENT')).rejects.toMatchObject({
       code: 'INSUFFICIENT_CREDITS',
       status: 402,

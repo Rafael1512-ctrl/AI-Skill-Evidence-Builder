@@ -141,7 +141,7 @@ export function AdminUsersPage() {
           </select>
           <button
             type="submit"
-            className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white dark:bg-amber-500 dark:text-slate-950"
+            className="rounded-xl bg-[var(--color-content)] px-4 py-2 text-sm font-semibold text-[var(--color-surface)]"
           >
             Cari
           </button>
@@ -192,7 +192,7 @@ export function AdminUsersPage() {
               type="button"
               disabled={!adjustmentValid || adjustCredits.isPending}
               onClick={() => setPendingAdjustment(true)}
-              className="mt-auto rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950"
+              className="mt-auto rounded-xl bg-[var(--color-content)] px-4 py-2 text-sm font-semibold text-[var(--color-surface)] disabled:opacity-50"
             >
               Tinjau penyesuaian
             </button>
@@ -317,8 +317,8 @@ function UserRow({
         <span
           className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium ${
             user.isActive
-              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              : 'bg-red-500/10 text-red-700 dark:text-red-300'
+              ? 'bg-[var(--color-success-soft)] text-[var(--color-success-ink)]'
+              : 'bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)]'
           }`}
         >
           <ShieldCheck aria-hidden className="h-3 w-3" />
@@ -360,7 +360,7 @@ function UserRow({
         <button
           type="button"
           onClick={onAdjust}
-          className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:border-amber-400"
+          className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:border-[var(--color-accent)]"
         >
           <Coins aria-hidden className="h-3.5 w-3.5" />
           Sesuaikan kredit

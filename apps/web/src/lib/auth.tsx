@@ -161,10 +161,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!(queryError instanceof ApiError) || !queryError.isUnauthorized) return;
 
     // The API refused this token: drop it locally too, so the app cannot loop on a
-    // session it will never be allowed to use.
+    // session it will never be allowed to use, and purge all cached user data.
     writeStoredToken(null);
     setDevToken(null);
-    queryClient.removeQueries({ queryKey: ['profile'] });
+    queryClient.clear();
     setSupabaseToken(null);
 
     void loadSupabaseClient().then((client) => {
@@ -232,7 +232,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setDevToken(null);
     setSupabaseToken(null);
     setAuthError(null);
-    queryClient.removeQueries({ queryKey: ['profile'] });
+    queryClient.clear();
 
     // Clearing the local session is what matters; a failed server-side revoke must not
     // leave the user stuck in a half-signed-in shell.

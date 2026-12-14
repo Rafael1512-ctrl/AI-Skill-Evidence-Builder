@@ -152,14 +152,18 @@ export class BullMqCvProcessingQueue implements CvProcessingQueue {
   readonly driver = 'bullmq' as const;
 
   private readonly connection: Redis;
+  private workerConnection: Redis | null = null;
   private readonly queue: Queue<CvProcessingJobData>;
   private worker: Worker<CvProcessingJobData> | null = null;
 
   constructor(
-    url: string,
+    private readonly url: string,
     private readonly options: QueueOptions,
   ) {
     this.connection = new Redis(url, { maxRetriesPerRequest: null });
+    this.connection.on('error', (error: Error) => {
+      logger.warn({ err: error }, 'CV processing queue Redis connection error');
+    });
     this.queue = new Queue<CvProcessingJobData>(QUEUE_NAME, {
       connection: this.connection,
       defaultJobOptions: {
@@ -190,6 +194,11 @@ export class BullMqCvProcessingQueue implements CvProcessingQueue {
   async start(handler: CvProcessingHandler): Promise<void> {
     if (this.worker) return;
 
+    this.workerConnection = new Redis(this.url, { maxRetriesPerRequest: null });
+    this.workerConnection.on('error', (error: Error) => {
+      logger.warn({ err: error }, 'CV processing worker Redis connection error');
+    });
+
     this.worker = new Worker<CvProcessingJobData>(
       QUEUE_NAME,
       async (job: Job<CvProcessingJobData>) => {
@@ -200,7 +209,7 @@ export class BullMqCvProcessingQueue implements CvProcessingQueue {
           isFinalAttempt: attempt >= this.options.attempts,
         });
       },
-      { connection: this.connection, concurrency: this.options.concurrency },
+      { connection: this.workerConnection, concurrency: this.options.concurrency },
     );
 
     this.worker.on('failed', (job, error) => {
@@ -214,6 +223,8 @@ export class BullMqCvProcessingQueue implements CvProcessingQueue {
   async stop(): Promise<void> {
     await this.worker?.close();
     this.worker = null;
+    this.workerConnection?.disconnect();
+    this.workerConnection = null;
     await this.queue.close();
     this.connection.disconnect();
   }

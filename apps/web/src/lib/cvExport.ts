@@ -1,10 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 
-import {
-  cvExportResponseSchema,
-  type CvExportResult,
-  type CvTemplateKey,
-} from '@aseb/shared';
+import { cvExportResponseSchema, type CvExportResult, type CvTemplateKey } from '@aseb/shared';
 
 import { apiRequest } from './api.js';
 import { useAuth } from './auth.js';

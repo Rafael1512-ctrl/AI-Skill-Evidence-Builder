@@ -332,7 +332,9 @@ export class ScreeningRepository {
 
     const job = await this.findJobById(input.jobId);
     if (!job || job.userId !== input.userId) {
-      throw AppError.internal(new Error(`Screening job ${input.jobId} missing after batch creation`));
+      throw AppError.internal(
+        new Error(`Screening job ${input.jobId} missing after batch creation`),
+      );
     }
     return job;
   }
@@ -974,7 +976,10 @@ export class ScreeningRepository {
    * a 50-CV batch with 40 criteria each is 2 000 rows, and the join is cheaper to reason
    * about when the assembly happens in the service.
    */
-  async findResultsForJob(jobId: string, batchId: string): Promise<{
+  async findResultsForJob(
+    jobId: string,
+    batchId: string,
+  ): Promise<{
     candidates: ScreeningCandidate[];
     criteria: Array<ScreeningCriterionResult & { requirement: ScreeningRequirement }>;
     evidence: EvidenceItem[];

@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: '0'
+  PUPPETEER_SKIP_DOWNLOAD: 'true'
+
+jobs:
+  quality:
+    name: Lint, Typecheck & Docs Guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run verify:docs
+
+  test-and-build:
+    name: Vitest (Unit + PGlite) & Production Builds
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test
+      - run: npm run build
+
+  e2e:
+    name: Playwright E2E (Disposable Postgres + Mock Providers)
+    runs-on: ubuntu-latest
+    needs: test-and-build
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aseb
+          POSTGRES_PASSWORD: aseb
+          POSTGRES_DB: aseb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U aseb -d aseb"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      E2E_DATABASE_URL: postgresql://aseb:aseb@127.0.0.1:5432/aseb?schema=public
+      E2E_DIRECT_URL: postgresql://aseb:aseb@127.0.0.1:5432/aseb?schema=public
+      DATABASE_URL: postgresql://aseb:aseb@127.0.0.1:5432/aseb?schema=public
+      DIRECT_URL: postgresql://aseb:aseb@127.0.0.1:5432/aseb?schema=public
+      E2E_BASE_URL: http://127.0.0.1:5173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:shared && npm run gen && npm run db:deploy
+      - run: npm run test:e2e

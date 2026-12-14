@@ -337,7 +337,9 @@ export function screeningReportCsvRows(input: ScreeningReportInput): {
       csvCell(candidate.candidateName),
       csvCell(candidate.fileName),
       candidate.score === null ? '' : String(candidate.score),
-      candidate.eligibilityStatus ? ELIGIBILITY_LABELS[candidate.eligibilityStatus] : UNSCORED_LABEL,
+      candidate.eligibilityStatus
+        ? ELIGIBILITY_LABELS[candidate.eligibilityStatus]
+        : UNSCORED_LABEL,
       CANDIDATE_STATE_LABELS[candidate.processingStatus],
       VERIFICATION_LABELS[candidate.verificationStatus],
       csvCell(candidate.unmetHardRequirements.join('; ')),

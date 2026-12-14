@@ -17,7 +17,10 @@ export function toNumber(value: unknown, fallback = 0): number {
       return fallback;
     }
   }
-  if (typeof value === 'object' && typeof (value as { toString?: () => string }).toString === 'function') {
+  if (
+    typeof value === 'object' &&
+    typeof (value as { toString?: () => string }).toString === 'function'
+  ) {
     const parsed = Number((value as { toString: () => string }).toString());
     return Number.isFinite(parsed) ? parsed : fallback;
   }

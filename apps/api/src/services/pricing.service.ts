@@ -30,8 +30,10 @@ export function assertFeatureKey(value: string): FeatureKey {
  * FeaturePricing table. Nothing else in the codebase may hardcode a credit cost.
  */
 export class PricingService {
-  private cache: { loadedAt: number; overrides: Map<FeatureKey, { credits: number; updatedAt: Date }> } | null =
-    null;
+  private cache: {
+    loadedAt: number;
+    overrides: Map<FeatureKey, { credits: number; updatedAt: Date }>;
+  } | null = null;
 
   constructor(private readonly repository = new PricingRepository()) {}
 
@@ -83,7 +85,11 @@ export class PricingService {
   }
 
   /** Admin-only pricing change. Values are validated against the shared guard rails. */
-  async update(feature: string, credits: number, updatedByUserId: string): Promise<FeaturePricingDto> {
+  async update(
+    feature: string,
+    credits: number,
+    updatedByUserId: string,
+  ): Promise<FeaturePricingDto> {
     const key = assertFeatureKey(feature);
     if (!Number.isInteger(credits) || credits < 0 || credits > MAX_FEATURE_CREDIT_COST) {
       throw AppError.validation(

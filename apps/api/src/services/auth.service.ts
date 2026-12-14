@@ -60,6 +60,9 @@ export class AuthService {
       avatarUrl: verified.avatarUrl,
       emailVerified: verified.emailVerified,
     });
+    if (!user.isActive) {
+      throw AppError.forbidden('Akun Anda sedang dinonaktifkan.');
+    }
 
     const role = await this.resolveRole(user.role, email);
     if (role !== user.role) {
@@ -158,6 +161,9 @@ export class AuthService {
 
     const user = await this.users.findByEmail(input.email);
     if (!user) throw AppError.invalidCredentials();
+    if (!user.isActive) {
+      throw AppError.forbidden('Akun Anda sedang dinonaktifkan.');
+    }
 
     const identity = await this.users.findPasswordIdentity(user.id);
 

@@ -4,7 +4,11 @@ import { BullMqScreeningQueue } from '../src/queues/bullmq.queue.js';
 import { BullMqCvProcessingQueue } from '../src/queues/cv-processing.queue.js';
 
 const { add, addBulk } = vi.hoisted(() => ({ add: vi.fn(), addBulk: vi.fn() }));
-vi.mock('ioredis', () => ({ Redis: class {} }));
+vi.mock('ioredis', () => ({
+  Redis: class {
+    on = vi.fn();
+  },
+}));
 vi.mock('bullmq', () => ({
   Queue: class {
     add = add;

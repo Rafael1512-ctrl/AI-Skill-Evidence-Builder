@@ -93,7 +93,8 @@ export class PaymentService {
     amountIdr: number;
     itemName: string;
   } {
-    const minimumIdr = CREDIT_ECONOMY.MIN_TOPUP_IDR;
+    const minimumIdr = env.MIN_TOPUP_IDR ?? CREDIT_ECONOMY.MIN_TOPUP_IDR;
+    const creditIdrValue = env.CREDIT_IDR_VALUE ?? CREDIT_ECONOMY.CREDIT_IDR_VALUE;
 
     if (input.packageId !== undefined) {
       const pkg = findTopUpPackage(input.packageId);
@@ -107,11 +108,18 @@ export class PaymentService {
       throw AppError.validation(undefined, 'Pilih paket top-up atau isi jumlah kredit.');
     }
 
-    const amountIdr = topUpAmountIdr(input.credits);
+    const amountIdr =
+      creditIdrValue === CREDIT_ECONOMY.CREDIT_IDR_VALUE
+        ? topUpAmountIdr(input.credits)
+        : Math.round(input.credits * creditIdrValue);
     if (amountIdr < minimumIdr) {
+      const minCredits =
+        creditIdrValue === CREDIT_ECONOMY.CREDIT_IDR_VALUE
+          ? topUpCreditsForIdr(minimumIdr)
+          : Math.ceil(minimumIdr / creditIdrValue);
       throw AppError.validation(
         { credits: input.credits, amountIdr, minimumIdr },
-        `Minimum top-up adalah ${minimumIdr} rupiah (${topUpCreditsForIdr(minimumIdr)} kredit).`,
+        `Minimum top-up adalah ${minimumIdr} rupiah (${minCredits} kredit).`,
       );
     }
 

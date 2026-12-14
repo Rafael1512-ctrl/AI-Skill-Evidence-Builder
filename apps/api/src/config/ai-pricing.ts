@@ -25,8 +25,16 @@ export interface ProviderPricingConfig {
 const DEFAULT_PRICING: ProviderPricingConfig = {
   provider: 'deepseek',
   models: {
-    'deepseek-chat': { inputPerMillionUsd: 0.27, outputPerMillionUsd: 1.1, cachedInputPerMillionUsd: 0.07 },
-    'deepseek-reasoner': { inputPerMillionUsd: 0.55, outputPerMillionUsd: 2.19, cachedInputPerMillionUsd: 0.14 },
+    'deepseek-chat': {
+      inputPerMillionUsd: 0.27,
+      outputPerMillionUsd: 1.1,
+      cachedInputPerMillionUsd: 0.07,
+    },
+    'deepseek-reasoner': {
+      inputPerMillionUsd: 0.55,
+      outputPerMillionUsd: 2.19,
+      cachedInputPerMillionUsd: 0.14,
+    },
   },
   fallback: { inputPerMillionUsd: 0.27, outputPerMillionUsd: 1.1, cachedInputPerMillionUsd: 0.07 },
 };

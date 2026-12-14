@@ -1,7 +1,8 @@
 import type { Request, Response } from 'express';
 
 import { env } from '../config/env.js';
-import { isDatabaseConfigured, getPrisma } from '../db/prisma.js';
+import { isDatabaseConfigured } from '../db/prisma.js';
+import { healthRepository } from '../repositories/health.repository.js';
 
 interface HealthPayload {
   status: 'ok' | 'degraded';
@@ -26,7 +27,7 @@ export async function getHealth(_req: Request, res: Response): Promise<void> {
 
   if (isDatabaseConfigured()) {
     try {
-      await getPrisma().$queryRaw`SELECT 1`;
+      await healthRepository.ping();
       database = 'connected';
     } catch {
       database = 'unavailable';

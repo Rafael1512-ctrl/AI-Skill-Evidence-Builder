@@ -15,9 +15,7 @@ export const paginationQuerySchema = z.object({
 
 export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
 
-export const errorCodeSchema = z.enum(
-  Object.values(ERROR_CODES) as [string, ...string[]],
-);
+export const errorCodeSchema = z.enum(Object.values(ERROR_CODES) as [string, ...string[]]);
 
 export const apiErrorBodySchema = z.object({
   error: z.object({

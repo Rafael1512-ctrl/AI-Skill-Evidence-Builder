@@ -104,9 +104,11 @@ export function buildJobSeekerEnhancementPrompt(
     : {};
 
   const links = compact({
-    githubUrl: input.links?.githubUrl ?? (input.useProfileContext ? input.profile?.githubUrl : undefined),
+    githubUrl:
+      input.links?.githubUrl ?? (input.useProfileContext ? input.profile?.githubUrl : undefined),
     linkedinUrl:
-      input.links?.linkedinUrl ?? (input.useProfileContext ? input.profile?.linkedinUrl : undefined),
+      input.links?.linkedinUrl ??
+      (input.useProfileContext ? input.profile?.linkedinUrl : undefined),
     portfolioUrl:
       input.links?.portfolioUrl ??
       (input.useProfileContext ? input.profile?.portfolioUrl : undefined),

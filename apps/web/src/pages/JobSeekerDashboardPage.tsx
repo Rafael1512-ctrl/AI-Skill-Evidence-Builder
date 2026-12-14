@@ -46,7 +46,7 @@ function StatCard({
           </p>
           <p className="mt-3 text-2xl font-semibold tracking-tight">{value}</p>
         </div>
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-violet-500/10 text-violet-700 dark:text-violet-300">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]">
           <Icon aria-hidden className="h-5 w-5" />
         </span>
       </div>
@@ -75,25 +75,27 @@ function QuickAction({
       to={to}
       className={`group rounded-2xl border p-5 transition hover:-translate-y-0.5 ${
         primary
-          ? 'border-violet-600 bg-violet-600 text-white shadow-lg shadow-violet-600/15'
-          : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] hover:border-violet-400'
+          ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-[var(--color-brand-contrast)] shadow-sm'
+          : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] hover:border-[var(--color-brand)]'
       }`}
     >
       <span
         className={`grid h-10 w-10 place-items-center rounded-xl ${
-          primary ? 'bg-white/15' : 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
+          primary
+            ? 'bg-[var(--color-brand-contrast)]/15'
+            : 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]'
         }`}
       >
         <Icon aria-hidden className="h-5 w-5" />
       </span>
       <p
-        className={`mt-4 text-xs font-semibold tracking-wide uppercase ${primary ? 'text-white/75' : 'text-[var(--color-content-muted)]'}`}
+        className={`mt-4 font-mono-tabular text-[11px] font-semibold tracking-wide uppercase ${primary ? 'text-[var(--color-brand-contrast)]/80' : 'text-[var(--color-content-muted)]'}`}
       >
         {eyebrow}
       </p>
       <h2 className="mt-1 text-lg font-semibold">{title}</h2>
       <p
-        className={`mt-1 text-sm ${primary ? 'text-white/80' : 'text-[var(--color-content-muted)]'}`}
+        className={`mt-1 text-sm ${primary ? 'text-[var(--color-brand-contrast)]/85' : 'text-[var(--color-content-muted)]'}`}
       >
         {description}
       </p>
@@ -133,12 +135,15 @@ export function JobSeekerDashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="relative overflow-hidden rounded-[1.5rem] border border-violet-500/20 bg-[var(--color-surface-raised)] p-6 shadow-sm sm:p-8">
-        <div className="absolute -top-20 -right-20 h-64 w-64 rounded-full bg-violet-500/10 blur-3xl" />
+      <section className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] p-6 shadow-sm sm:p-8">
+        <div
+          aria-hidden
+          className="dossier-grid pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_left,black,transparent)]"
+        />
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold tracking-[0.18em] text-violet-600 uppercase dark:text-violet-300">
-              Career workspace
+            <p className="font-mono-tabular text-[11px] font-semibold tracking-[0.18em] text-[var(--color-brand-ink)] uppercase">
+              Workspace Pencari Kerja
             </p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
               Selamat datang, {profile?.fullName?.split(' ')[0] ?? 'Job Seeker'}.
@@ -150,7 +155,7 @@ export function JobSeekerDashboardPage() {
           </div>
           <Link
             to="/audit"
-            className="inline-flex w-fit items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/20"
+            className="inline-flex w-fit items-center gap-2 rounded-xl bg-[var(--color-brand)] px-4 py-2.5 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition-colors hover:bg-[var(--color-brand-strong)]"
           >
             <Plus aria-hidden className="h-4 w-4" />
             Audit CV baru
@@ -204,7 +209,7 @@ export function JobSeekerDashboardPage() {
           <QuickAction
             to="/audit"
             icon={FileSearch}
-            eyebrow="Create / Audit"
+            eyebrow="01 · Audit"
             title="Audit CV"
             description="Dapatkan temuan ATS, kekuatan, celah, dan saran yang bisa ditindaklanjuti."
             primary
@@ -212,14 +217,14 @@ export function JobSeekerDashboardPage() {
           <QuickAction
             to="/enhance"
             icon={Sparkles}
-            eyebrow="Create / Enhance"
+            eyebrow="02 · Peningkatan"
             title="Sempurnakan CV"
             description="Perbaiki struktur dan bahasa tanpa menciptakan fakta baru."
           />
           <QuickAction
             to="/profile"
             icon={UserRound}
-            eyebrow="Update / Profile"
+            eyebrow="03 · Profil"
             title="Kelola profil"
             description="Perbarui headline, kontak, dan tautan portofolio untuk pengalaman yang konsisten."
           />
@@ -234,7 +239,7 @@ export function JobSeekerDashboardPage() {
               Buka detail setiap audit dan peningkatan CV Anda.
             </p>
           </div>
-          <Link to="/audit" className="text-sm font-medium text-violet-600 dark:text-violet-300">
+          <Link to="/audit" className="text-sm font-medium text-[var(--color-brand-ink)]">
             Tambah aktivitas
           </Link>
         </div>
@@ -249,7 +254,7 @@ export function JobSeekerDashboardPage() {
         ) : null}
         {history.data && activities.length === 0 ? (
           <div className="px-5 py-12 text-center">
-            <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-violet-500/10 text-violet-700 dark:text-violet-300">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]">
               <FileSearch aria-hidden className="h-5 w-5" />
             </span>
             <h3 className="mt-3 font-semibold">Belum ada aktivitas CV</h3>
@@ -258,7 +263,7 @@ export function JobSeekerDashboardPage() {
             </p>
             <Link
               to="/audit"
-              className="mt-4 inline-flex rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white"
+              className="mt-4 inline-flex rounded-xl bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] hover:bg-[var(--color-brand-strong)]"
             >
               Audit CV sekarang
             </Link>
@@ -283,9 +288,12 @@ export function JobSeekerDashboardPage() {
                     <td className="px-5 py-4">
                       <span className="flex items-center gap-2 font-medium">
                         {activity.kind === 'analysis' ? (
-                          <FileSearch aria-hidden className="h-4 w-4 text-violet-600" />
+                          <FileSearch
+                            aria-hidden
+                            className="h-4 w-4 text-[var(--color-brand-ink)]"
+                          />
                         ) : (
-                          <Sparkles aria-hidden className="h-4 w-4 text-violet-600" />
+                          <Sparkles aria-hidden className="h-4 w-4 text-[var(--color-brand-ink)]" />
                         )}
                         {activity.title}
                       </span>
@@ -294,7 +302,7 @@ export function JobSeekerDashboardPage() {
                       {activity.detail}
                     </td>
                     <td className="px-5 py-4">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success-soft)] px-2 py-1 text-xs font-medium text-[var(--color-success-ink)]">
                         <CheckCircle2 aria-hidden className="h-3.5 w-3.5" />
                         {activity.state}
                       </span>
@@ -309,7 +317,7 @@ export function JobSeekerDashboardPage() {
                       <Link
                         to={activity.detailPath}
                         aria-label={`Detail ${activity.title}, ${formatDateTimeId(activity.createdAt)}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:border-violet-400"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:border-[var(--color-brand)]"
                       >
                         Detail <ArrowRight aria-hidden className="h-3.5 w-3.5" />
                       </Link>

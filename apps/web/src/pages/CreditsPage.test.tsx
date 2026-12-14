@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '../lib/auth.js';
@@ -375,5 +375,43 @@ describe('CreditsPage', () => {
     await user.click(screen.getByRole('button', { name: /muat ulang/i }));
 
     await waitFor(() => expect(walletCalls()).toBeGreaterThan(before));
+  });
+
+  it('links ARIA tab attributes, supports arrow key navigation, and syncs tab query while keeping workspace', async () => {
+    window.localStorage.setItem('aseb.access-token', 'test-token');
+    mockApi({ paymentItems: [COMPLETED_PAYMENT] });
+
+    function LocationProbe() {
+      const location = useLocation();
+      return <output data-testid="location-search">{location.search}</output>;
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/credits?workspace=hrd&tab=credits']}>
+          <AuthProvider>
+            <CreditsPage />
+            <LocationProbe />
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+
+    const creditsTab = await screen.findByRole('tab', { name: /riwayat kredit/i });
+    expect(creditsTab).toHaveAttribute('aria-selected', 'true');
+    expect(creditsTab).toHaveAttribute('aria-controls', 'credits-panel-credits');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', creditsTab.id);
+
+    creditsTab.focus();
+    await user.keyboard('{ArrowRight}');
+
+    const topupsTab = screen.getByRole('tab', { name: /riwayat top-up/i });
+    expect(topupsTab).toHaveAttribute('aria-selected', 'true');
+    expect(topupsTab).toHaveFocus();
+    const params = new URLSearchParams(screen.getByTestId('location-search').textContent ?? '');
+    expect(params.get('workspace')).toBe('hrd');
+    expect(params.get('tab')).toBe('topups');
   });
 });

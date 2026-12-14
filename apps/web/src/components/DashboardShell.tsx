@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { NavLink, Link, useSearchParams } from 'react-router-dom';
+import { NavLink, Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
   BriefcaseBusiness,
@@ -20,7 +20,23 @@ import { formatCredits } from '@aseb/shared';
 
 import { useAuth } from '../lib/auth.js';
 import { useWalletQuery } from '../lib/credits.js';
+import { BrandMark } from './PublicHeader.js';
 import { ThemeToggle } from './ThemeToggle.js';
+
+function resolvePageTitle(pathname: string, fallback: string): string {
+  if (pathname === '/dashboard/job-seeker' || pathname === '/dashboard/hrd') return 'Ringkasan';
+  if (pathname === '/audit') return 'Audit CV';
+  if (pathname.startsWith('/audit/history/')) return 'Detail Audit CV';
+  if (pathname === '/audit/history') return 'Riwayat Audit';
+  if (pathname === '/enhance') return 'Peningkatan CV';
+  if (pathname.startsWith('/enhance/history/')) return 'Detail Peningkatan CV';
+  if (pathname === '/enhance/history') return 'Riwayat Peningkatan';
+  if (pathname === '/screening') return 'Sesi Screening';
+  if (pathname.startsWith('/screening/')) return 'Detail Sesi Screening';
+  if (pathname === '/credits') return 'Kredit & Harga';
+  if (pathname === '/profile') return 'Profil Akun';
+  return fallback;
+}
 
 export type DashboardRole = 'job-seeker' | 'hrd';
 
@@ -50,8 +66,8 @@ const WORKSPACES: Record<
     description: 'Audit, perbaiki, dan kelola dokumen karier Anda.',
     home: '/dashboard/job-seeker',
     otherRole: 'hrd',
-    accent: 'bg-violet-600 text-white',
-    avatarAccent: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+    accent: 'bg-[var(--color-brand)] text-[var(--color-brand-contrast)]',
+    avatarAccent: 'bg-[var(--color-brand-soft)] text-[var(--color-brand-ink)]',
     nav: [
       { label: 'Ringkasan', to: '/dashboard/job-seeker', icon: LayoutDashboard, end: true },
       // `end` keeps these items inactive on their history routes, which have their own entries.
@@ -67,8 +83,8 @@ const WORKSPACES: Record<
     description: 'Kelola lowongan dan screening kandidat berbasis bukti.',
     home: '/dashboard/hrd',
     otherRole: 'job-seeker',
-    accent: 'bg-emerald-600 text-white',
-    avatarAccent: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+    accent: 'bg-[var(--color-success)] text-[var(--color-brand-contrast)]',
+    avatarAccent: 'bg-[var(--color-success-soft)] text-[var(--color-success-ink)]',
     nav: [
       { label: 'Ringkasan', to: '/dashboard/hrd', icon: LayoutDashboard, end: true },
       { label: 'Sesi screening', to: '/screening', icon: BriefcaseBusiness },
@@ -174,6 +190,8 @@ function WorkspaceSwitcher({ role }: { role: DashboardRole }) {
  */
 export function DashboardShell({ role, children }: { role: DashboardRole; children: ReactNode }) {
   const workspace = WORKSPACES[role];
+  const { pathname } = useLocation();
+  const pageTitle = resolvePageTitle(pathname, workspace.label);
   const { profile, signOut } = useAuth();
   const wallet = useWalletQuery();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -187,26 +205,22 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
       .toUpperCase() || 'AK';
 
   const sidebar = (
-    <div className="flex h-full min-w-0 flex-col gap-6">
-      <Link to="/" className="flex min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
-        <span
-          className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-sm font-bold ${workspace.accent}`}
-        >
-          AS
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold tracking-tight">AI Skill Evidence</span>
-          <span className="block text-xs text-[var(--color-content-muted)]">Builder</span>
-        </span>
+    <div className="flex h-full w-full min-w-0 flex-col gap-5 overflow-x-hidden overflow-y-auto pr-0.5">
+      <Link to="/" className="shrink-0 min-w-0" onClick={() => setMobileOpen(false)}>
+        <BrandMark subtitle={workspace.shortLabel} />
       </Link>
 
-      <div className={`min-w-0 rounded-2xl p-4 ${workspace.avatarAccent}`}>
-        <p className="text-xs font-semibold tracking-wide uppercase">{workspace.shortLabel}</p>
-        <p className="mt-1 text-sm leading-5 break-words">{workspace.description}</p>
+      <div className={`shrink-0 min-w-0 rounded-xl px-3.5 py-3 ${workspace.avatarAccent}`}>
+        <p className="font-mono-tabular text-[11px] font-semibold tracking-wide uppercase">
+          {workspace.shortLabel}
+        </p>
+        <p className="mt-1 text-xs leading-5 break-words">{workspace.description}</p>
       </div>
 
-      <Navigation role={role} onNavigate={() => setMobileOpen(false)} />
-      <div className="mt-auto flex min-w-0 flex-col gap-3">
+      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <Navigation role={role} onNavigate={() => setMobileOpen(false)} />
+      </div>
+      <div className="mt-auto flex shrink-0 min-w-0 flex-col gap-2.5">
         <AccountNavigation role={role} onNavigate={() => setMobileOpen(false)} />
         <WorkspaceSwitcher role={role} />
         <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--color-border-subtle)] p-3">
@@ -278,10 +292,10 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
               <Menu aria-hidden className="h-5 w-5" />
             </button>
             <div>
-              <p className="text-xs font-medium tracking-wide text-[var(--color-content-muted)] uppercase">
-                {workspace.shortLabel}
+              <p className="font-mono-tabular text-[11px] font-medium tracking-wide text-[var(--color-content-muted)] uppercase">
+                {workspace.label}
               </p>
-              <p className="text-sm font-semibold">{workspace.label}</p>
+              <p className="text-sm font-semibold">{pageTitle}</p>
             </div>
           </div>
 
@@ -289,11 +303,13 @@ export function DashboardShell({ role, children }: { role: DashboardRole; childr
             <ThemeToggle />
             <Link
               to={accountPath('/credits', role)}
-              className="flex items-center gap-2 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-3 py-2 text-sm"
+              className="flex items-center gap-2 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-3 py-2 text-sm transition-colors hover:border-[var(--color-border-strong)]"
             >
-              <Coins aria-hidden className="h-4 w-4 text-amber-600" />
+              <Coins aria-hidden className="h-4 w-4 text-[var(--color-warning-ink)]" />
               <span className="hidden text-[var(--color-content-muted)] sm:inline">Kredit</span>
-              <strong>{wallet.data ? formatCredits(wallet.data.available) : '—'}</strong>
+              <strong className="tabular-nums">
+                {wallet.data ? formatCredits(wallet.data.available) : '—'}
+              </strong>
             </Link>
             <Link
               to={accountPath('/profile', role)}

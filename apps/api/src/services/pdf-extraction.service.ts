@@ -41,7 +41,8 @@ export async function extractPdfText(buffer: Buffer): Promise<ExtractedPdf> {
     const bounded = truncate(joined, MAX_CHARS);
     const words = wordCount(bounded.text);
 
-    const isTextBased = bounded.text.length >= MIN_MEANINGFUL_CHARS && words >= MIN_MEANINGFUL_WORDS;
+    const isTextBased =
+      bounded.text.length >= MIN_MEANINGFUL_CHARS && words >= MIN_MEANINGFUL_WORDS;
 
     return {
       text: bounded.text,
@@ -82,7 +83,10 @@ export async function extractPdfTextOrThrow(buffer: Buffer): Promise<ExtractedPd
 /**
  * Maps a quote back to the page it came from, so evidence can carry a page number.
  */
-export function findPageForQuote(pages: ReadonlyArray<{ page: number; text: string }>, quote: string): number | null {
+export function findPageForQuote(
+  pages: ReadonlyArray<{ page: number; text: string }>,
+  quote: string,
+): number | null {
   const needle = quote.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 120);
   if (needle.length < 8) return null;
 

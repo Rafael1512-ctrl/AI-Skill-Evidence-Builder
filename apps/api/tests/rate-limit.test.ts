@@ -177,18 +177,25 @@ describe('store selection', () => {
 });
 
 describe('client fingerprint', () => {
-  it('prefers the first forwarded address and falls back to the socket', async () => {
+  it('uses Express trust-proxy req.ip so a spoofed X-Forwarded-For cannot bypass limits', async () => {
     const { clientIp } = await import('../src/middleware/rate-limit.js');
 
-    const forwarded = {
-      header: (name: string) => (name === 'x-forwarded-for' ? '198.51.100.9, 10.0.0.1' : undefined),
-      ip: '10.0.0.1',
+    // Behind a single trusted proxy (`app.set('trust proxy', 1)`), Express resolves `req.ip` to
+    // the hop immediately preceding the proxy (`198.51.100.9`), ignoring the attacker-supplied
+    // leading header (`1.2.3.4`).
+    const spoofedBehindProxy = {
+      header: (name: string) => (name === 'x-forwarded-for' ? '1.2.3.4, 198.51.100.9' : undefined),
+      ip: '198.51.100.9',
       socket: { remoteAddress: '10.0.0.1' },
     } as unknown as Request;
-    expect(clientIp(forwarded)).toBe('198.51.100.9');
+    expect(clientIp(spoofedBehindProxy)).toBe('198.51.100.9');
 
-    const direct = request({ ip: '203.0.113.5' });
-    expect(clientIp(direct)).toBe('203.0.113.5');
+    const fallbackSocket = {
+      header: () => undefined,
+      ip: '',
+      socket: { remoteAddress: '203.0.113.5' },
+    } as unknown as Request;
+    expect(clientIp(fallbackSocket)).toBe('203.0.113.5');
   });
 });
 

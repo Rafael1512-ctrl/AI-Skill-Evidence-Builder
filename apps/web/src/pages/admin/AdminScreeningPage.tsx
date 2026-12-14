@@ -56,7 +56,10 @@ function JobsPanel() {
                 <tr key={job.id}>
                   <td className="px-5 py-3">
                     <span className="flex items-center gap-2 font-medium">
-                      <BriefcaseBusiness aria-hidden className="h-4 w-4 text-emerald-600" />
+                      <BriefcaseBusiness
+                        aria-hidden
+                        className="h-4 w-4 text-[var(--color-success-ink)]"
+                      />
                       {job.title}
                     </span>
                   </td>
@@ -71,7 +74,7 @@ function JobsPanel() {
                   <td className="px-5 py-3">
                     {job.completedCandidates}/{job.totalCandidates} selesai
                     {job.failedCandidates > 0 ? (
-                      <span className="block text-xs text-red-600">
+                      <span className="block text-xs text-[var(--color-danger-ink)]">
                         {job.failedCandidates} gagal
                       </span>
                     ) : null}
@@ -138,7 +141,7 @@ function FailedCandidatesPanel() {
                     <span className="block">{candidate.jobTitle}</span>
                   </td>
                   <td className="px-5 py-3">{candidate.attempts}</td>
-                  <td className="max-w-sm px-5 py-3 text-xs text-red-600">
+                  <td className="max-w-sm px-5 py-3 text-xs text-[var(--color-danger-ink)]">
                     <span className="flex items-start gap-1">
                       <CircleAlert aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       {candidate.failureReason ?? 'Alasan tidak dicatat.'}

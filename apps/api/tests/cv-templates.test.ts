@@ -74,7 +74,9 @@ function documentOf(overrides: Partial<CvEnhancementDocument> = {}): CvEnhanceme
         details: [],
       },
     ],
-    certifications: [{ name: 'AWS Practitioner', issuer: 'AWS', issuedAt: null, credentialId: null }],
+    certifications: [
+      { name: 'AWS Practitioner', issuer: 'AWS', issuedAt: null, credentialId: null },
+    ],
     languages: ['Indonesia', 'Inggris'],
     additionalSections: [{ title: 'Organisasi', items: ['Anggota komunitas backend.'] }],
     changeLog: [],
@@ -177,7 +179,9 @@ describe('CV export templates', () => {
     expect(first.buffer.equals(second.buffer)).toBe(true);
     // Different templates produce different HTML, so the fingerprint must differ.
     expect(first.buffer.equals(other.buffer)).toBe(false);
-    expect(first.buffer.toString('latin1')).toContain(`htmlBytes=${Buffer.byteLength(html, 'utf8')}`);
+    expect(first.buffer.toString('latin1')).toContain(
+      `htmlBytes=${Buffer.byteLength(html, 'utf8')}`,
+    );
   });
 });
 

@@ -4,7 +4,8 @@ import type { PdfRenderInput, PdfRenderer, PdfRenderResult } from './types.js';
 
 /** Minimal, dependency-free single-page PDF writer (same technique as the test fixtures). */
 function buildSimplePdf(lines: readonly string[]): Buffer {
-  const escape = (text: string) => text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const escape = (text: string) =>
+    text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
   const contentLines = [
     'BT',
     '/F1 12 Tf',

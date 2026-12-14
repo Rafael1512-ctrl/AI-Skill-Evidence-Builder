@@ -1,6 +1,6 @@
 # DATABASE.md
 
-> Owner phase: **Phase 3 â€” Database**. Read together with `PROJECT_CONTEXT.md`,
+> Owner phase: **Phase 3 — Database**. Read together with `PROJECT_CONTEXT.md`,
 > `apps/api/prisma/schema.prisma` and `docs/SECURITY.md` (privacy rules).
 >
 > This document describes the data model as it actually exists. If it disagrees with
@@ -29,8 +29,8 @@ folder; an applied migration is never edited.**
 
 Connection URLs:
 
-- `DATABASE_URL` â€” pooled connection used by the running API.
-- `DIRECT_URL` â€” unpooled connection, preferred by `prisma migrate` / `prisma studio`
+- `DATABASE_URL` — pooled connection used by the running API.
+- `DIRECT_URL` — unpooled connection, preferred by `prisma migrate` / `prisma studio`
   against Supabase. The config falls back to `DATABASE_URL` when `DIRECT_URL` is unset.
 
 ### Naming conventions
@@ -62,9 +62,9 @@ Connection URLs:
 Key details:
 
 - `users.email` is globally unique; profile fields (`linkedin_url`, `github_url`,
-  `portfolio_url`, `headline`, â€¦) are optional.
+  `portfolio_url`, `headline`, …) are optional.
 - `google_connected` / `email_verified` drive the "Google accounts are considered
-  verified" rule. There is no `JOB_SEEKER` vs `HRD` role â€” that split does not exist by
+  verified" rule. There is no `JOB_SEEKER` vs `HRD` role — that split does not exist by
   design.
 - `auth_identities(provider, provider_user_id)` is unique, so one provider identity maps
   to exactly one user.
@@ -125,19 +125,19 @@ COMPLETED|FAILED`; `reservation_id` is unique and `cv_analyses.audit_job_id` is 
 
 ### Recruiter screening
 
-| Model                         | Table                            | Purpose                                                                                                                  |
-| ----------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `RecruiterPreference`         | `recruiter_preferences`          | Current structured preferences for a recruiter + monotonic `version`.                                                    |
-| `RecruiterPreferenceVersion`  | `recruiter_preference_versions`  | Immutable snapshot per version, so old results stay reproducible.                                                        |
-| `ScreeningJob`                | `screening_jobs`                 | A screening session, its frozen configuration versions and active-batch progress/credit totals.                          |
-| `ScreeningBatch`              | `screening_batches`              | Sequential batches belonging to one screening session.                                                                   |
-| `ScreeningRequirement`        | `screening_requirements`         | One criterion: text, category, `REQUIRED`/`PREFERRED`/`BONUS`, weight, `hard_requirement`.                               |
-| `ScreeningCandidate`          | `screening_candidates`           | One CV in a batch: extracted text, state, score, eligibility, structured analysis.                                       |
-| `ScreeningCriterionResult`    | `screening_criterion_results`    | Per candidate Ã— requirement outcome: evidence status, verification status, confidence, earned score, normalised weight. |
-| `EvidenceItem`                | `evidence_items`                 | Short quote + source + optional page/URL supporting a criterion result.                                                  |
-| `IntegrationEvidenceSnapshot` | `integration_evidence_snapshots` | Cached GitHub / portfolio / self-reported-LinkedIn evidence for a user profile.                                          |
-| `GeneratedReport`             | `generated_reports`              | Exported screening report metadata (PDF/CSV), hash and optional storage path.                                            |
-| `ScreeningJobEvent`           | `screening_job_events`           | Append-only progress/error log for a job (feeds admin "failed jobs").                                                    |
+| Model                         | Table                            | Purpose                                                                                                                 |
+| ----------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `RecruiterPreference`         | `recruiter_preferences`          | Current structured preferences for a recruiter + monotonic `version`.                                                   |
+| `RecruiterPreferenceVersion`  | `recruiter_preference_versions`  | Immutable snapshot per version, so old results stay reproducible.                                                       |
+| `ScreeningJob`                | `screening_jobs`                 | A screening session, its frozen configuration versions and active-batch progress/credit totals.                         |
+| `ScreeningBatch`              | `screening_batches`              | Sequential batches belonging to one screening session.                                                                  |
+| `ScreeningRequirement`        | `screening_requirements`         | One criterion: text, category, `REQUIRED`/`PREFERRED`/`BONUS`, weight, `hard_requirement`.                              |
+| `ScreeningCandidate`          | `screening_candidates`           | One CV in a batch: extracted text, state, score, eligibility, structured analysis.                                      |
+| `ScreeningCriterionResult`    | `screening_criterion_results`    | Per candidate × requirement outcome: evidence status, verification status, confidence, earned score, normalised weight. |
+| `EvidenceItem`                | `evidence_items`                 | Short quote + source + optional page/URL supporting a criterion result.                                                 |
+| `IntegrationEvidenceSnapshot` | `integration_evidence_snapshots` | Cached GitHub / portfolio / self-reported-LinkedIn evidence for a user profile.                                         |
+| `GeneratedReport`             | `generated_reports`              | Exported screening report metadata (PDF/CSV), hash and optional storage path.                                           |
+| `ScreeningJobEvent`           | `screening_job_events`           | Append-only progress/error log for a job (feeds admin "failed jobs").                                                   |
 
 Key details:
 
@@ -248,7 +248,7 @@ Key details:
   `packages/shared`), not raw model output: the prompt, preference, scoring and requirement versions
   that produced the result, the provider/model, the grounding summary and the grounded evidence.
   One candidate row therefore stays auditable without a join, which is why no `promptVersion`
-  column was added (see `PROJECT_CONTEXT.md` Â§8.23).
+  column was added (see `PROJECT_CONTEXT.md` §8.23).
 - **Only grounded evidence is stored.** `utils/evidence.ts` checks every quote against the CV text
   we hold before the write: an unfindable quote is dropped and a `FOUND` verdict that loses all of
   its quotes is downgraded to `UNCERTAIN`. The model may never upgrade a verdict.
@@ -351,7 +351,7 @@ Key details:
   `category` and `audit_job_id` (FK to `cv_audit_jobs`, `ON DELETE SET NULL`, like
   `enhancement_id`). HRD screening has no category and no relation: screening jobs, batches and
   candidates are never reviewed.
-- **Source rule.** `AUDIT` â‡’ `audit_job_id` set, `enhancement_id` NULL; `ENHANCEMENT` â‡’
+- **Source rule.** `AUDIT` ⇒ `audit_job_id` set, `enhancement_id` NULL; `ENHANCEMENT` ⇒
   `enhancement_id` set, `audit_job_id` NULL. The API service enforces the full rule for every new
   row (source exists, belongs to the author, is `COMPLETED`). The database backs it with
   `testimonials_category_source_check`, written as a `CASE` so a NULL category cannot slip through
@@ -483,7 +483,7 @@ and service inside database transactions.
       AND balance + $delta >= reserved + $reservedDelta
    ```
 
-   Zero rows updated â‡’ not affordable â‡’ `INSUFFICIENT_CREDITS`, raised before anything
+   Zero rows updated ⇒ not affordable ⇒ `INSUFFICIENT_CREDITS`, raised before anything
    else changes.
 
 4. **Every balance change writes one ledger row** (`credit_transactions`) with
@@ -492,30 +492,30 @@ and service inside database transactions.
 5. **Idempotency.** `credit_transactions.idempotency_key` and
    `credit_reservations.idempotency_key` are unique. A repeated top-up reference or
    settle/release call returns the existing row instead of double-applying.
-6. **Estimate â†’ reserve â†’ execute â†’ settle.** Expensive operations reserve the maximum
+6. **Estimate → reserve → execute → settle.** Expensive operations reserve the maximum
    cost first, then settle with the real charge (`settled_credits <= reserved_credits`)
    and release the remainder. A failure before billable usage releases everything.
 7. **Never negative due to concurrency.** There is no SQL `CHECK` constraint for the
-   invariant â€” it is enforced in the guarded `UPDATE` above (which is the concurrency
+   invariant — it is enforced in the guarded `UPDATE` above (which is the concurrency
    guard) and covered by `tests/credit-ledger.test.ts`.
-8. **Reservations are stateful**: `ACTIVE â†’ SETTLED | RELEASED | EXPIRED`. Only `ACTIVE`
+8. **Reservations are stateful**: `ACTIVE → SETTLED | RELEASED | EXPIRED`. Only `ACTIVE`
    rows count toward `wallet.reserved`.
 
-Batch screening follows the same path: preflight estimate â†’ single reservation for
-`candidates Ã— HRD_SCREEN_PER_CV` â†’ per-candidate settlement â†’ release of unused credits.
+Batch screening follows the same path: preflight estimate → single reservation for
+`candidates × HRD_SCREEN_PER_CV` → per-candidate settlement → release of unused credits.
 A batch therefore cannot run out of credits half-way through.
 
 ### Payments and top-up settlement
 
 A top-up is a `payment_transactions` row whose lifecycle is
-`CREATED â†’ PENDING â†’ PAID â†’ COMPLETED`, with `FAILED`, `EXPIRED` and `REFUNDED` as
+`CREATED → PENDING → PAID → COMPLETED`, with `FAILED`, `EXPIRED` and `REFUNDED` as
 terminal alternatives. `completed_at` is set exactly once, when the credits exist.
 
 Rules the schema and the service enforce together:
 
 1. **Checkout creates a PENDING row first.** `payment.service.checkout` resolves the
    amount from shared configuration (`TOPUP_PACKAGES`, `MIN_TOPUP_IDR`,
-   `CREDIT_IDR_VALUE` â€” never literals), inserts the row, and only then asks the
+   `CREDIT_IDR_VALUE` — never literals), inserts the row, and only then asks the
    provider for a payment instrument. No credits move at checkout.
 2. **Only a verified notification settles.** `providers/payments/*.verifyWebhook`
    validates the provider signature (`sha512(order_id + status_code + gross_amount +
@@ -560,15 +560,15 @@ same interface but is never auto-activated.
 ### AI usage vs. user pricing
 
 `ai_usage_records` stores provider, model, token counts, `estimated_cost_usd`,
-`target_revenue_usd` (= cost Ã— `AI_MARKUP_MULTIPLIER`) and `credits_charged`. This is
-**internal margin monitoring only** â€” users are charged the feature price, never a token
+`target_revenue_usd` (= cost × `AI_MARKUP_MULTIPLIER`) and `credits_charged`. This is
+**internal margin monitoring only** — users are charged the feature price, never a token
 cost.
 
 `prompt_version` on `ai_usage_records`, `cv_analyses` and `cv_enhancements` records which
 versioned runtime prompt produced the call or the stored result, so historical rows stay
 auditable after a prompt changes (architecture: `docs/AI_PROMPTS.md`). The column is nullable:
 rows written before the versioned prompt layer, or features not yet migrated to it, keep
-`NULL`. Only the version id is stored â€” never the system-prompt text and never in a
+`NULL`. Only the version id is stored — never the system-prompt text and never in a
 user-facing response.
 
 ---
@@ -664,7 +664,7 @@ Rules:
   error message) mentioned a `TEST_DATABASE_URL` fallback to a real PostgreSQL instance; that
   variable is _not implemented_. Running the suites therefore requires permission to bind a local
   socket - a normal shell or a CI runner has it, a restricted sandbox does not
-  (`PROJECT_CONTEXT.md` Â§8.4, Â§8.47).
+  (`PROJECT_CONTEXT.md` §8.4, §8.47).
 - Restore a clean database between tests with `ctx.db.reset()` (truncate + `RESTART
 IDENTITY ... CASCADE`).
 - Current database-focused suites: `db-harness.test.ts` (engine + migration smoke),

@@ -103,15 +103,14 @@ only a UX decision and is never treated as authorization.
 
 ## 4. Accepted risks
 
-| Risk                                                                 | Why it is accepted today                                                                      |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Rate limiting fails open when its store is unreachable               | Availability first; the failure is logged as a warning. Documented, not silent.               |
-| No second admin role tier (read-only/support)                        | A schema change; until then admin is all-or-nothing (`PROJECT_CONTEXT.md` §8.42).             |
-| Exported PDFs and reports are streamed, only metadata is stored      | No storage provider yet; the row keeps size + SHA-256 so an export is auditable (§8.31).      |
-| Verification statuses do not cross-check a specific CV claim         | `CONFLICTING_INFORMATION` would need claim extraction + matching (§8.34).                     |
-| In-process queue when `REDIS_URL` is unset                           | Single-container MVP; the same switch that shares rate limits enables the BullMQ driver.      |
-| The guarded fetcher has never run against the real internet in tests | No outbound network in the build environment; DNS/redirect/size logic is unit-tested (§8.36). |
-| Pre-existing web test failures in three page suites                  | Unrelated to features and tracked (§8.15); the API and the other web suites are green.        |
+| Risk                                                                 | Why it is accepted today                                                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Rate limiting fails open when its store is unreachable               | Availability first; the failure is logged as a warning. Documented, not silent.                                          |
+| No second admin role tier (read-only/support)                        | A schema change; until then admin is all-or-nothing (`PROJECT_CONTEXT.md` §8.42).                                        |
+| Exported PDFs and reports are streamed, only metadata is stored      | No storage provider yet; the row keeps size + SHA-256 so an export is auditable (§8.31).                                 |
+| Verification statuses do not cross-check a specific CV claim         | `CONFLICTING_INFORMATION` would need claim extraction + matching (§8.34).                                                |
+| In-process queue when `REDIS_URL` is unset                           | Single-container MVP; the same switch that shares rate limits enables the BullMQ driver.                                 |
+| The guarded fetcher has never run against the real internet in tests | No outbound network in the build environment; DNS-pinned IP validation, redirects and size caps are unit-tested (§8.36). |
 
 ## 5. Production checklist
 
@@ -122,9 +121,10 @@ only a UX decision and is never treated as authorization.
 3. Database: `DATABASE_URL` uses the transaction pooler with `?sslmode=no-verify`;
    `DIRECT_URL` uses the session pooler with `?sslmode=verify-full`. Run `npm run db:deploy` once
    and only ever add migrations thereafter.
-4. Secrets: `DEEPSEEK_API_KEY`, `MIDTRANS_SERVER_KEY` and the payment webhook secret come from the
-   platform's secret store, never from the repository; rotate them by replacing the value and
-   restarting, and never log them (redaction is central but not a licence to print them).
+4. Secrets: `DEEPSEEK_API_KEY`, `MIDTRANS_SERVER_KEY`
+   and the payment webhook secret come from the platform's secret store, never from the repository;
+   rotate them by replacing the value and restarting, and never log them (redaction is central but
+   not a licence to print them).
 5. Payments: keep `PAYMENT_PROVIDER=mock` until the Midtrans dashboard is configured, its
    notification URL points at `/api/payments/webhook/midtrans`, and one signed
    sandbox notification has been replayed to prove idempotency. **The owner has Midtrans sandbox
@@ -138,8 +138,9 @@ only a UX decision and is never treated as authorization.
    outbound traffic entirely. `PORTFOLIO_VERIFICATION_ENABLED=false` disables the feature.
 8. `CORS_EXTRA_ORIGINS` contains only real front-end origins; the allowlist rejects everything
    else.
-9. Audit the first week: `/api/admin/overview` (failure rate, credits outstanding), webhook events
-   with `signatureValid=false`, and `failed-candidates` reasons.
+9. Audit the first week: `/api/admin/overview` (failure rate, credits outstanding), `403` webhook
+   signature rejections in API logs plus processing errors in `/api/admin/webhook-events`, and
+   `failed-candidates` reasons.
 
 ## 6. Reporting a problem
 

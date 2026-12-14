@@ -228,29 +228,31 @@ export class CreditRepository {
         if (existing) return existing;
       }
 
-      await client
-        .$queryRaw<WalletRow[]>(
-          PrismaNamespace.sql`
-        UPDATE credit_wallets
-           SET reserved = reserved + ${input.credits}, updated_at = now()
-         WHERE id = ${input.walletId}
-           AND reserved + ${input.credits} >= 0
-           AND balance >= reserved + ${input.credits}
-        RETURNING ${walletSelect}
-      `,
-        )
-        .then((rows) => {
-          if (rows.length === 0) {
-            throw AppError.insufficientCredits(input.credits, 0);
-          }
-        });
+      if (input.credits > 0) {
+        await client
+          .$queryRaw<WalletRow[]>(
+            PrismaNamespace.sql`
+          UPDATE credit_wallets
+             SET reserved = reserved + ${input.credits}, updated_at = now()
+           WHERE id = ${input.walletId}
+             AND reserved + ${input.credits} >= 0
+             AND balance >= reserved + ${input.credits}
+          RETURNING ${walletSelect}
+        `,
+          )
+          .then((rows) => {
+            if (rows.length === 0) {
+              throw AppError.insufficientCredits(input.credits, 0);
+            }
+          });
+      }
 
       return client.creditReservation.create({
         data: {
           walletId: input.walletId,
           userId: input.userId,
           feature: input.feature,
-          reservedCredits: input.credits,
+          reservedCredits: Math.max(0, input.credits),
           state: 'ACTIVE',
           referenceType: input.referenceType ?? null,
           referenceId: input.referenceId ?? null,
@@ -319,6 +321,25 @@ export class CreditRepository {
 
       const charge = Math.min(Math.max(input.creditsCharged, 0), reservation.reservedCredits);
       const release = reservation.reservedCredits - charge;
+
+      if (charge === 0) {
+        if (reservation.reservedCredits > 0) {
+          await client.$queryRaw<WalletRow[]>(PrismaNamespace.sql`
+            UPDATE credit_wallets
+               SET reserved = reserved - ${reservation.reservedCredits}, updated_at = now()
+             WHERE id = ${reservation.walletId}
+               AND reserved >= ${reservation.reservedCredits}
+            RETURNING ${walletSelect}
+          `);
+        }
+
+        await client.creditReservation.update({
+          where: { id: reservation.id },
+          data: { state: 'SETTLED', settledCredits: 0, settledAt: new Date() },
+        });
+
+        return { charged: 0, released: release, alreadySettled: false };
+      }
 
       const { wallet } = await this.applyDeltaWithLedger(
         {

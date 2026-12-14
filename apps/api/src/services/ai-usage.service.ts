@@ -1,8 +1,8 @@
 import type { FeatureKey } from '@aseb/shared';
 
-import { getPrisma } from '../db/prisma.js';
-import { logger } from '../utils/logger.js';
 import type { AiCallResult } from '../providers/ai/types.js';
+import { aiUsageRepository } from '../repositories/ai-usage.repository.js';
+import { logger } from '../utils/logger.js';
 
 export interface RecordAiUsageInput {
   userId: string | null;
@@ -23,26 +23,24 @@ export interface RecordAiUsageInput {
  */
 export async function recordAiUsage(input: RecordAiUsageInput): Promise<void> {
   try {
-    await getPrisma().aiUsageRecord.create({
-      data: {
-        userId: input.userId,
-        feature: input.feature,
-        provider: input.result.provider,
-        model: input.result.model,
-        promptVersion: input.result.promptVersion,
-        requestCount: input.result.usage.requestCount,
-        inputTokens: input.result.usage.inputTokens,
-        outputTokens: input.result.usage.outputTokens,
-        cachedTokens: input.result.usage.cachedTokens,
-        estimatedCostUsd: input.result.usage.estimatedCostUsd,
-        targetRevenueUsd: input.result.usage.targetRevenueUsd,
-        creditsCharged: input.creditsCharged ?? 0,
-        screeningJobId: input.screeningJobId ?? null,
-        screeningCandidateId: input.screeningCandidateId ?? null,
-        cvEnhancementId: input.cvEnhancementId ?? null,
-        latencyMs: input.result.latencyMs,
-        success: input.success ?? true,
-      },
+    await aiUsageRepository.create({
+      userId: input.userId,
+      feature: input.feature,
+      provider: input.result.provider,
+      model: input.result.model,
+      promptVersion: input.result.promptVersion,
+      requestCount: input.result.usage.requestCount,
+      inputTokens: input.result.usage.inputTokens,
+      outputTokens: input.result.usage.outputTokens,
+      cachedTokens: input.result.usage.cachedTokens,
+      estimatedCostUsd: input.result.usage.estimatedCostUsd,
+      targetRevenueUsd: input.result.usage.targetRevenueUsd,
+      creditsCharged: input.creditsCharged ?? 0,
+      screeningJobId: input.screeningJobId ?? null,
+      screeningCandidateId: input.screeningCandidateId ?? null,
+      cvEnhancementId: input.cvEnhancementId ?? null,
+      latencyMs: input.result.latencyMs,
+      success: input.success ?? true,
     });
   } catch (error) {
     // Usage accounting must never break a user-facing workflow.
@@ -61,18 +59,7 @@ export interface AiUsageSummary {
 }
 
 export async function summariseAiUsageSince(since: Date): Promise<AiUsageSummary> {
-  const rows = await getPrisma().aiUsageRecord.findMany({
-    where: { createdAt: { gte: since } },
-    select: {
-      requestCount: true,
-      inputTokens: true,
-      outputTokens: true,
-      cachedTokens: true,
-      estimatedCostUsd: true,
-      targetRevenueUsd: true,
-      creditsCharged: true,
-    },
-  });
+  const rows = await aiUsageRepository.findManySince(since);
 
   return rows.reduce<AiUsageSummary>(
     (accumulator, row) => ({
@@ -99,11 +86,7 @@ export async function summariseAiUsageSince(since: Date): Promise<AiUsageSummary
 export async function summariseAiUsageByFeatureSince(
   since: Date,
 ): Promise<Array<{ feature: string; requests: number; estimatedCostUsd: number }>> {
-  const rows = await getPrisma().aiUsageRecord.groupBy({
-    by: ['feature'],
-    where: { createdAt: { gte: since } },
-    _sum: { requestCount: true, estimatedCostUsd: true },
-  });
+  const rows = await aiUsageRepository.groupByFeatureSince(since);
 
   return rows
     .map((row) => ({
@@ -119,16 +102,5 @@ export async function listAiUsage(input: {
   take: number;
   feature?: string | undefined;
 }) {
-  const prisma = getPrisma();
-  const where = input.feature ? { feature: input.feature } : {};
-  const [items, total] = await Promise.all([
-    prisma.aiUsageRecord.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      skip: input.skip,
-      take: input.take,
-    }),
-    prisma.aiUsageRecord.count({ where }),
-  ]);
-  return { items, total };
+  return aiUsageRepository.list(input);
 }

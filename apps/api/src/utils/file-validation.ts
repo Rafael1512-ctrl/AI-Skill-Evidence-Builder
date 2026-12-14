@@ -23,9 +23,18 @@ export function hasZipSignature(buffer: Buffer): boolean {
   // Local file header "PK\x03\x04", empty archive "PK\x05\x06", spanned "PK\x07\x08".
   const signature = buffer.subarray(0, 4);
   return (
-    (signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04) ||
-    (signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x05 && signature[3] === 0x06) ||
-    (signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x07 && signature[3] === 0x08)
+    (signature[0] === 0x50 &&
+      signature[1] === 0x4b &&
+      signature[2] === 0x03 &&
+      signature[3] === 0x04) ||
+    (signature[0] === 0x50 &&
+      signature[1] === 0x4b &&
+      signature[2] === 0x05 &&
+      signature[3] === 0x06) ||
+    (signature[0] === 0x50 &&
+      signature[1] === 0x4b &&
+      signature[2] === 0x07 &&
+      signature[3] === 0x08)
   );
 }
 

@@ -194,4 +194,23 @@ describe('authentication', () => {
       expect(me.body.data.user.role).toBe('ADMIN');
     });
   });
+
+  it('blocks deactivated accounts (isActive = false) on bearer requests and dev sign-in', async () => {
+    const email = uniqueEmail('inactive');
+    const password = 'password-yang-kuat';
+    const session = await signUpDevUser(app, { email, password });
+
+    await ctx.prisma.user.update({
+      where: { id: session.userId },
+      data: { isActive: false },
+    });
+
+    const me = await request(app).get('/api/auth/me').set(bearer(session));
+    expect(me.status).toBe(403);
+    expect(me.body.error.code).toBe('FORBIDDEN');
+
+    const signIn = await request(app).post('/api/auth/dev/sign-in').send({ email, password });
+    expect(signIn.status).toBe(403);
+    expect(signIn.body.error.code).toBe('FORBIDDEN');
+  });
 });

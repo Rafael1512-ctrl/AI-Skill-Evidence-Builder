@@ -296,10 +296,7 @@ export class ScreeningRunnerService {
     await this.finishRun(data, candidate.batchId);
   }
 
-  private async finishRun(
-    data: ScreeningRunJobData,
-    batchId: string,
-  ): Promise<void> {
+  private async finishRun(data: ScreeningRunJobData, batchId: string): Promise<void> {
     const job = await this.repository.findJobById(data.jobId);
     if (
       !job ||
@@ -341,10 +338,7 @@ export class ScreeningRunnerService {
     }
 
     if (counts.queued > 0) {
-      const queuedCandidateIds = await this.repository.listQueuedCandidateIds(
-        data.jobId,
-        batchId,
-      );
+      const queuedCandidateIds = await this.repository.listQueuedCandidateIds(data.jobId, batchId);
       if (queuedCandidateIds.length > 0) {
         try {
           // Stable queue ids make this an idempotent refill. It also upgrades a batch that
@@ -468,7 +462,6 @@ export class ScreeningRunnerService {
 
     return state;
   }
-
 }
 
 export const screeningRunnerService = new ScreeningRunnerService();

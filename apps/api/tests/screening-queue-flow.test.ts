@@ -749,5 +749,4 @@ describe('screening queue flow', () => {
     const balance = await wallet();
     expect(balance.body.data.balance).toBe(10 - unitCredits);
   });
-
 });

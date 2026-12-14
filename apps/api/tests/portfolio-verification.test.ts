@@ -127,10 +127,12 @@ function makeCredits(options: { available?: number } = {}) {
   const available = options.available ?? 1_000;
   const reserves: Array<Record<string, unknown>> = [];
   const settles: Array<Record<string, unknown>> = [];
+  const releases: Array<{ reservationId: string; reason: string }> = [];
 
   return {
     reserves,
     settles,
+    releases,
     available,
     service: {
       async getWallet() {
@@ -157,6 +159,10 @@ function makeCredits(options: { available?: number } = {}) {
         settles.push(input);
         const quantity = (input.quantity as number | undefined) ?? 0;
         return { charged: quantity * 2, released: 0, alreadySettled: false };
+      },
+      async release(reservationId: string, reason: string) {
+        releases.push({ reservationId, reason });
+        return { released: 2, alreadyReleased: false };
       },
     } as unknown as CreditService,
   };
@@ -517,6 +523,48 @@ describe('candidate verification', () => {
     await expect(
       service.verifyCandidate({ userId: 'user-1', jobId: 'other-job', candidateId: 'cand-1' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('releases the active credit hold when persistence throws during single-candidate verification', async () => {
+    const { repository, credits, fetcher, provider, usage, pricing } = (() => {
+      const repo = makeRepository();
+      const failingRepository = {
+        ...(repo.repository as unknown as Record<string, unknown>),
+        async addCandidateEvidence() {
+          throw new Error('simulated DB failure');
+        },
+      } as unknown as ScreeningRepository;
+      return {
+        repository: failingRepository,
+        credits: makeCredits(),
+        fetcher: makeFetcher('<html><body>GitHub Andi</body></html>'),
+        provider: makeAiProvider(),
+        usage: (async () => undefined) as unknown as typeof recordAiUsage,
+        pricing: {
+          async resolve() {
+            return 2;
+          },
+        } as unknown as PricingService,
+      };
+    })();
+
+    const service = new PortfolioVerificationService(
+      repository,
+      credits.service,
+      () => fetcher.provider,
+      () => provider.provider,
+      usage,
+      pricing,
+    );
+
+    await expect(
+      service.verifyCandidate({ userId: 'user-1', jobId: 'job-1', candidateId: 'cand-1' }),
+    ).rejects.toThrow('simulated DB failure');
+
+    expect(credits.reserves).toHaveLength(1);
+    expect(credits.releases).toEqual([
+      { reservationId: 'res-1', reason: 'Verifikasi bukti gagal diproses' },
+    ]);
   });
 
   it('does not charge again when the same candidate is replayed from a fresh snapshot', async () => {

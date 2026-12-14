@@ -33,6 +33,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // Never ship proprietary TypeScript source maps publicly in production static builds.
+    sourcemap: false,
   },
 });

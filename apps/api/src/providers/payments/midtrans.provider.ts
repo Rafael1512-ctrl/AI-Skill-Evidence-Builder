@@ -133,10 +133,7 @@ export class MidtransPaymentProvider implements PaymentProvider {
 
   async createPayment(input: CreatePaymentInput): Promise<CreatedPayment> {
     const serverKey = this.requireServerKey();
-    const expiryMinutes = Math.max(
-      1,
-      Math.ceil((input.expiresAt.getTime() - Date.now()) / 60_000),
-    );
+    const expiryMinutes = Math.max(1, Math.ceil((input.expiresAt.getTime() - Date.now()) / 60_000));
 
     const body = {
       transaction_details: {
@@ -221,7 +218,10 @@ export class MidtransPaymentProvider implements PaymentProvider {
 
     const grossAmount = Number(body.gross_amount);
     if (!Number.isFinite(grossAmount)) {
-      throw AppError.validation({ grossAmount: body.gross_amount }, 'Nominal Midtrans tidak valid.');
+      throw AppError.validation(
+        { grossAmount: body.gross_amount },
+        'Nominal Midtrans tidak valid.',
+      );
     }
 
     const status = mapMidtransStatus(body.transaction_status, body.fraud_status) ?? 'PENDING';

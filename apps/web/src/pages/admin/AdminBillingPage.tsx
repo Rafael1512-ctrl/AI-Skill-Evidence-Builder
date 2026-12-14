@@ -39,7 +39,7 @@ export function AdminBillingPage() {
               onClick={() => setTab(item.id)}
               className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium ${
                 tab === item.id
-                  ? 'border-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                  ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]'
                   : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)]'
               }`}
             >
@@ -101,7 +101,7 @@ function PaymentsTable() {
                   <td className="px-5 py-3">
                     <StatusBadge status={payment.status} />
                     {payment.failureReason ? (
-                      <span className="mt-1 block text-xs text-red-600">
+                      <span className="mt-1 block text-xs text-[var(--color-danger-ink)]">
                         {payment.failureReason}
                       </span>
                     ) : null}
@@ -172,7 +172,9 @@ function LedgerTable() {
                   </td>
                   <td
                     className={`px-5 py-3 font-semibold ${
-                      transaction.amount >= 0 ? 'text-emerald-700' : 'text-red-700'
+                      transaction.amount >= 0
+                        ? 'text-[var(--color-success-ink)]'
+                        : 'text-[var(--color-danger-ink)]'
                     }`}
                   >
                     {transaction.amount > 0 ? '+' : ''}
@@ -245,7 +247,7 @@ function WebhookTable() {
                   <td className="px-5 py-3">
                     <StatusBadge status={event.processed ? 'PROCESSED' : 'PENDING'} />
                   </td>
-                  <td className="max-w-xs px-5 py-3 text-xs text-red-600">
+                  <td className="max-w-xs px-5 py-3 text-xs text-[var(--color-danger-ink)]">
                     {event.errorMessage ?? '—'}
                   </td>
                 </tr>
@@ -273,10 +275,10 @@ function StatusBadge({ status }: { status: string }) {
     <span
       className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${
         positive
-          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+          ? 'bg-[var(--color-success-soft)] text-[var(--color-success-ink)]'
           : negative
-            ? 'bg-red-500/10 text-red-700 dark:text-red-300'
-            : 'bg-amber-500/10 text-amber-800 dark:text-amber-300'
+            ? 'bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)]'
+            : 'bg-[var(--color-warning-soft)] text-[var(--color-warning-ink)]'
       }`}
     >
       {status}

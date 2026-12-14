@@ -156,13 +156,15 @@ export interface RateLimitOptions {
   message?: string;
 }
 
+/**
+ * Resolves the caller's IP address using Express's `trust proxy` evaluation (`req.ip`) rather
+ * than trusting the raw `X-Forwarded-For` header directly, preventing header-spoofing bypasses.
+ */
 export function clientIp(req: Request): string {
-  const forwarded = req.header('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+  if (typeof req.ip === 'string' && req.ip.trim().length > 0) {
+    return req.ip.trim();
   }
-  return req.ip ?? req.socket.remoteAddress ?? 'unknown';
+  return req.socket?.remoteAddress ?? 'unknown';
 }
 
 export function rateLimit(options: RateLimitOptions): RequestHandler {

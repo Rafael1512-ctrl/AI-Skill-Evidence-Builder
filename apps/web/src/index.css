@@ -3,53 +3,125 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design tokens for the AI Skill Evidence Builder.
+ * Design System — Editorial Dossier & Precision Ledger (Anti-AI-Slop).
  *
- * A restrained palette: one primary gradient, a neutral surface scale for light and
- * dark mode, and accessible contrast. Components consume these variables rather than
- * hardcoding colours, so the theme can evolve in one place.
+ * Replaces generic purple/neon SaaS defaults with warm archival paper & carbon ink in
+ * light mode, deep obsidian slate & chalk ink in dark mode, Signal Veridian primary
+ * authority, Terracotta editorial accents, and dedicated high-contrast semantic status
+ * tokens verified for WCAG AA+ readability in both themes.
  */
 @theme {
-  --color-surface: oklch(100% 0 0);
-  --color-surface-muted: oklch(97% 0.005 250);
+  --color-surface: oklch(98.6% 0.005 85);
+  --color-surface-muted: oklch(95.4% 0.008 82);
   --color-surface-raised: oklch(100% 0 0);
-  --color-border-subtle: oklch(90% 0.008 250);
-  --color-content: oklch(21% 0.02 260);
-  --color-content-muted: oklch(48% 0.015 260);
-  --color-brand: oklch(55% 0.19 265);
-  --color-brand-strong: oklch(48% 0.2 265);
-  --color-brand-contrast: oklch(98% 0.01 265);
-  --color-accent: oklch(62% 0.16 190);
-  --color-success: oklch(60% 0.15 155);
-  --color-warning: oklch(72% 0.15 75);
-  --color-danger: oklch(58% 0.2 25);
+  --color-surface-sunken: oklch(93.5% 0.01 82);
+  --color-border-subtle: oklch(87.5% 0.011 82);
+  --color-border-strong: oklch(75% 0.015 82);
+  --color-content: oklch(18.5% 0.014 235);
+  --color-content-muted: oklch(44% 0.015 235);
 
-  --font-sans: 'Inter var', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --radius-card: 1rem;
+  /* Primary: Signal Veridian (authoritative forensic teal-pine, zero AI-purple) */
+  --color-brand: oklch(45% 0.11 182);
+  --color-brand-strong: oklch(38% 0.105 182);
+  --color-brand-soft: oklch(93.5% 0.028 182);
+  --color-brand-ink: oklch(34% 0.095 182);
+  --color-brand-contrast: oklch(98.5% 0.005 180);
+
+  /* Editorial Accent: Terracotta Ochre */
+  --color-accent: oklch(55% 0.14 48);
+  --color-accent-soft: oklch(94% 0.032 55);
+  --color-accent-ink: oklch(43% 0.125 46);
+
+  /* Semantic Status (surface + border + WCAG-compliant ink) */
+  --color-success: oklch(52% 0.135 158);
+  --color-success-soft: oklch(94% 0.032 158);
+  --color-success-ink: oklch(36% 0.11 158);
+
+  --color-warning: oklch(64% 0.145 72);
+  --color-warning-soft: oklch(94.5% 0.04 78);
+  --color-warning-ink: oklch(42% 0.12 64);
+
+  --color-danger: oklch(54% 0.19 26);
+  --color-danger-soft: oklch(94.5% 0.03 24);
+  --color-danger-ink: oklch(42% 0.165 25);
+
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius-card: 0.875rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light):not(.dark) {
-    --color-surface: oklch(19% 0.02 265);
-    --color-surface-muted: oklch(23% 0.02 265);
-    --color-surface-raised: oklch(26% 0.02 265);
-    --color-border-subtle: oklch(32% 0.02 265);
-    --color-content: oklch(96% 0.005 265);
-    --color-content-muted: oklch(72% 0.02 265);
+    --color-surface: oklch(15.5% 0.01 230);
+    --color-surface-muted: oklch(19% 0.012 230);
+    --color-surface-raised: oklch(21.8% 0.013 230);
+    --color-surface-sunken: oklch(13% 0.01 230);
+    --color-border-subtle: oklch(30% 0.014 230);
+    --color-border-strong: oklch(41% 0.016 230);
+    --color-content: oklch(95% 0.006 85);
+    --color-content-muted: oklch(72% 0.012 230);
+
+    --color-brand: oklch(70% 0.125 176);
+    --color-brand-strong: oklch(76% 0.125 176);
+    --color-brand-soft: oklch(26% 0.042 180);
+    --color-brand-ink: oklch(80% 0.115 175);
+    --color-brand-contrast: oklch(15% 0.02 182);
+
+    --color-accent: oklch(72% 0.135 55);
+    --color-accent-soft: oklch(26% 0.045 50);
+    --color-accent-ink: oklch(82% 0.115 58);
+
+    --color-success: oklch(68% 0.135 158);
+    --color-success-soft: oklch(25% 0.042 158);
+    --color-success-ink: oklch(82% 0.115 158);
+
+    --color-warning: oklch(76% 0.14 76);
+    --color-warning-soft: oklch(26% 0.045 72);
+    --color-warning-ink: oklch(85% 0.115 78);
+
+    --color-danger: oklch(68% 0.175 25);
+    --color-danger-soft: oklch(25% 0.048 24);
+    --color-danger-ink: oklch(83% 0.125 24);
   }
 }
 
 :root.dark {
-  --color-surface: oklch(19% 0.02 265);
-  --color-surface-muted: oklch(23% 0.02 265);
-  --color-surface-raised: oklch(26% 0.02 265);
-  --color-border-subtle: oklch(32% 0.02 265);
-  --color-content: oklch(96% 0.005 265);
-  --color-content-muted: oklch(72% 0.02 265);
+  --color-surface: oklch(15.5% 0.01 230);
+  --color-surface-muted: oklch(19% 0.012 230);
+  --color-surface-raised: oklch(21.8% 0.013 230);
+  --color-surface-sunken: oklch(13% 0.01 230);
+  --color-border-subtle: oklch(30% 0.014 230);
+  --color-border-strong: oklch(41% 0.016 230);
+  --color-content: oklch(95% 0.006 85);
+  --color-content-muted: oklch(72% 0.012 230);
+
+  --color-brand: oklch(70% 0.125 176);
+  --color-brand-strong: oklch(76% 0.125 176);
+  --color-brand-soft: oklch(26% 0.042 180);
+  --color-brand-ink: oklch(80% 0.115 175);
+  --color-brand-contrast: oklch(15% 0.02 182);
+
+  --color-accent: oklch(72% 0.135 55);
+  --color-accent-soft: oklch(26% 0.045 50);
+  --color-accent-ink: oklch(82% 0.115 58);
+
+  --color-success: oklch(68% 0.135 158);
+  --color-success-soft: oklch(25% 0.042 158);
+  --color-success-ink: oklch(82% 0.115 158);
+
+  --color-warning: oklch(76% 0.14 76);
+  --color-warning-soft: oklch(26% 0.045 72);
+  --color-warning-ink: oklch(85% 0.115 78);
+
+  --color-danger: oklch(68% 0.175 25);
+  --color-danger-soft: oklch(25% 0.048 24);
+  --color-danger-ink: oklch(83% 0.125 24);
 }
 
 html {
   color-scheme: light;
+  scroll-behavior: smooth;
 }
 
 html.dark {
@@ -63,9 +135,113 @@ body {
   color: var(--color-content);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 :focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
+}
+
+/* Architectural grid & dossier textures */
+.dossier-grid {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in oklab, var(--color-border-subtle) 52%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--color-border-subtle) 52%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 36px 36px;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.citation-quote {
+  border-left: 2px solid var(--color-brand);
+  padding-left: 0.75rem;
+}
+
+/* Motion choreography — strictly respects prefers-reduced-motion */
+@keyframes asebRevealUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes asebScanSweep {
+  0% {
+    transform: translateY(0%);
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(340%);
+    opacity: 0.15;
+  }
+}
+
+@keyframes asebPulseBeacon {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-reveal-1 {
+    animation: asebRevealUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .animate-reveal-2 {
+    animation: asebRevealUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  }
+  .animate-reveal-3 {
+    animation: asebRevealUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+  }
+  .animate-scan-sweep {
+    animation: asebScanSweep 3.4s ease-in-out infinite alternate;
+  }
+  .animate-beacon {
+    animation: asebPulseBeacon 2.1s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -227,12 +227,7 @@ export class ScreeningService {
       this.repository.findCancelledCandidateBatchIds(batchIds),
     ]);
     const currentBatchId = job.batches[0]?.id;
-    return this.toDetail(
-      job,
-      counts.get(currentBatchId ?? '') ?? {},
-      counts,
-      cancelledBatchIds,
-    );
+    return this.toDetail(job, counts.get(currentBatchId ?? '') ?? {}, counts, cancelledBatchIds);
   }
 
   /** Owner-scoped lookup for the current batch or a selected historical batch. */

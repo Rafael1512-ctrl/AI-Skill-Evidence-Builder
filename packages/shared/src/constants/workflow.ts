@@ -17,12 +17,7 @@ export const SCREENING_JOB_STATES = [
 export type ScreeningJobState = (typeof SCREENING_JOB_STATES)[number];
 
 /** Per-candidate processing lifecycle inside a screening job. */
-export const SCREENING_CANDIDATE_STATES = [
-  'QUEUED',
-  'PROCESSING',
-  'COMPLETED',
-  'FAILED',
-] as const;
+export const SCREENING_CANDIDATE_STATES = ['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED'] as const;
 export type ScreeningCandidateState = (typeof SCREENING_CANDIDATE_STATES)[number];
 
 /**
@@ -94,12 +89,7 @@ export const CREDIT_TRANSACTION_TYPES = [
 export type CreditTransactionType = (typeof CREDIT_TRANSACTION_TYPES)[number];
 
 /** Credit reservation lifecycle. */
-export const RESERVATION_STATES = [
-  'ACTIVE',
-  'SETTLED',
-  'RELEASED',
-  'EXPIRED',
-] as const;
+export const RESERVATION_STATES = ['ACTIVE', 'SETTLED', 'RELEASED', 'EXPIRED'] as const;
 export type ReservationState = (typeof RESERVATION_STATES)[number];
 
 /** Payment transaction lifecycle. */
@@ -157,8 +147,7 @@ export const CV_TEMPLATES: ReadonlyArray<{
   {
     key: 'MODERN',
     name: 'Modern',
-    description:
-      'Header berwarna, aksen tegas, dan tata letak dua kolom yang tetap ramah ATS.',
+    description: 'Header berwarna, aksen tegas, dan tata letak dua kolom yang tetap ramah ATS.',
     accent: '#6d28d9',
   },
 ];
